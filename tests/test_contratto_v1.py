@@ -1,4 +1,6 @@
 """Test senza GPU: ancoraggio delle frasi, protocolli, tipo di documento, adattatore 1.3."""
+import pytest
+
 from cerchio1.ancora import FRASE_MAX, ancora, tronca
 from cerchio1.voci import carica_modulo
 from cerchio2 import contratto_v1, protocollo, tipo_documento
@@ -83,7 +85,7 @@ def test_protocolli_piu_richiamati_e_riga_precedente():
                               ("0003177", 2025, False, "2025-04-02", "richiamato", "testo", 1),
                               ("0004512", 2025, False, None, "richiamato", "testo", 1),
                               ("0000777", 2025, True, None, "richiamato", "testo", 2)]
-    assert elenco[1]["frase"].startswith("riscontro alla Vs. nota prot. n. 3177")
+    assert elenco[1]["frase"] == "In riscontro alla Vs. nota prot. n. 3177 del 02/04/2025"
     assert elenco[2]["frase"] == "segnalazione prot. 4512/2025"
 
 
@@ -124,6 +126,64 @@ def test_protocolli_dal_nome_del_file():
     assert [(p["numero"], p["fonte"]) for p in elenco] == [("0098317", "testo")]
 
 
+@pytest.mark.parametrize("testo", ["Oggetto: Segnalazione cani\nProt. n. 5120/2025",
+                                   "ESPOSTO\nProt. n. 5120/2025 del 11/04/2025",
+                                   "NOTA INFORMATIVA\nProt. n. 5120/2025"])
+def test_revisione_3_titolo_sulla_riga_sopra_non_e_un_richiamo(testo):
+    elenco = protocollo.protocolli(_p(testo))
+    assert [(p["numero"], p["anno"], p["ruolo"]) for p in elenco] == [("0005120", 2025, "proprio")]
+    assert protocollo.storico(elenco)["numero"] == "0005120/2025"
+
+
+def test_revisione_3_richiami_sulla_riga_sopra_che_chiedono_un_numero():
+    for sopra in ["In riferimento alla", "Si fa seguito alla nota", "a seguito della segnalazione",
+                  "In risposta alla Vs. nota", "Rif."]:
+        elenco = protocollo.protocolli(_p(f"Prot. n. 1111/2025\n{sopra}\nprot. n. 5120/2025"))
+        assert [(p["numero"], p["ruolo"]) for p in elenco] == [("0001111", "proprio"), ("0005120", "richiamato")], sopra
+
+
+def test_revisione_4_numero_richiamato_non_diventa_proprio():
+    pagine = [{"n": 1, "testo": "ATS di prova\nOggetto: riscontro\nRif. prot. 4512/2025\nSi comunica l'esito."},
+              {"n": 2, "testo": "Comune di Borgoverde\nProt. n. 4512/2025 del 08/04/2025\nEsposto allegato"}]
+    elenco = protocollo.protocolli(pagine, "riscontro.pdf")
+    assert [(p["numero"], p["ruolo"]) for p in elenco] == [("0004512", "richiamato")]
+    assert protocollo.storico(elenco) is None
+    # il proprio citato di nuovo come "ns. prot." non diventa anche richiamato
+    elenco = protocollo.protocolli(_p("Prot. n. 5120/2025 del 11/04/2025\nSi prega di citare il ns. prot. 5120/2025"))
+    assert [(p["numero"], p["ruolo"]) for p in elenco] == [("0005120", "proprio")]
+
+
+def test_revisione_5_anno_prima_del_numero_e_anno_da_solo():
+    elenco = protocollo.protocolli(_p("Prot. 2025/0005120"))
+    assert _breve(elenco) == [("0005120", 2025, False, None, "proprio", "testo", 1)]
+    assert protocollo.protocolli(_p("Prot. 2025 tel 0332 000222")) == []
+    elenco = protocollo.protocolli(_p("Prot. n. 2031/2025"))  # il secondo sembra un anno: numero/anno
+    assert [(p["numero"], p["anno"]) for p in elenco] == [("0002031", 2025)]
+
+
+@pytest.mark.parametrize("testo, atteso", [
+    ("Prot. n.ro 5120/2025", ("0005120", 2025, False, None, "proprio")),
+    ("Prot. ATS n. 5120/2025", ("0005120", 2025, False, None, "proprio")),
+    ("Protocollo generale n. 5120/2025", ("0005120", 2025, False, None, "proprio")),
+    ("PROTOCOLLO GENERALE\n0005120 11/04/2025", ("0005120", 2025, False, "2025-04-11", "proprio")),
+    ("Vs. rif. 4512/2025", ("0004512", 2025, False, None, "richiamato")),
+    ("Prot. n. 5120-2025", ("0005120", 2025, False, None, "proprio")),
+    ("Prot. n. 5120/25", ("0005120", 2025, False, None, "proprio")),
+    ("Prot. n. 0005 120/2025", ("0005120", 2025, False, None, "proprio")),
+])
+def test_revisione_6_forme(testo, atteso):
+    elenco = protocollo.protocolli(_p(testo))
+    assert [(p["numero"], p["anno"], p["anno_dedotto"], p["data"], p["ruolo"]) for p in elenco] == [atteso]
+
+
+def test_revisione_6_frasi():
+    assert protocollo.protocolli(_p("Prot. n. 5120/25"))[0]["frase"] == "Prot. n. 5120/25"
+    assert protocollo.storico(protocollo.protocolli(_p("Prot. n. 5120/25")))["numero"] == "0005120/2025"
+    p = protocollo.protocolli(_p("PROTOCOLLO GENERALE\n0005120 11/04/2025"))[0]
+    assert p["frase"] == "PROTOCOLLO GENERALE 0005120 11/04/2025"
+    assert protocollo.protocolli(_p("Vs. rif. 4512/2025"))[0]["frase"] == "Vs. rif. 4512/2025"
+
+
 def test_data_iso():
     assert protocollo.data_iso("09/04/2025") == "2025-04-09"
     assert protocollo.data_iso("9 aprile 2025") == "2025-04-09"
@@ -158,6 +218,22 @@ def test_tipo_verbale_sopralluogo_dal_titolo():
     assert tipo_documento.decidi("riscontro ATS", r, pag)["valore"] == "riscontro_ats"
     pag = [{"n": 1, "testo": "riga\n" * 20 + "Verbale di sopralluogo"}]
     assert tipo_documento.verbale(pag) is None
+
+
+@pytest.mark.parametrize("testo, tipo", [("Polizia Locale\nVERBALE\nDI SOPRALLUOGO\nIl giorno", "sopralluogo"),
+                                         ("Verbale n. 12 del 11/04/2025 di sopralluogo", "sopralluogo"),
+                                         ("Verbale dei controlli effettuati", "controlli")])
+def test_revisione_a_verbale_altre_forme(testo, tipo):
+    v = tipo_documento.verbale([{"n": 1, "testo": testo}])
+    assert v and v["valore"] == "verbale_sopralluogo" and tipo in v["motivo"]
+
+
+def test_revisione_c_verbale_senza_chiamata_all_llm(monkeypatch):
+    def vietata(*a, **k):
+        raise AssertionError("l'LLM non va chiamato quando la regola del verbale ha deciso")
+    monkeypatch.setattr(tipo_documento, "chiedi_json", vietata)
+    doc = {"pagine": [{"n": 1, "testo": "VERBALE DI ACCERTAMENTO\nIl giorno", "lettura_incerta": False}]}
+    assert tipo_documento.classifica(doc, {"tipo_documento": "esposto"}, {"llm": {}})["valore"] == "verbale_sopralluogo"
 
 
 def test_vocabolari_del_contratto():
@@ -212,6 +288,18 @@ def test_adattatore_produce_un_risultato_conforme():
     # ricalcolo (cache): stesso testo, altro nome del file, senza proprio nel testo
     r2 = contratto_v1.ricalcola_protocolli({**r, "pagine": r["pagine"][1:]}, "Prot. 54321.pdf")
     assert r2["protocollo"]["numero"] == "0054321" and r2["protocolli"][0]["fonte"] == "nome_file"
+
+
+def test_verifica_1_3_richiede_protocolli_e_da_cache():
+    r = contratto_v1.risultato(doc=_doc(), documento_id="d1", sha256="c" * 64, sch=SCHEDA, dec=DECISIONE,
+                               frasi={}, temi=[], tipo={"valore": "esposto", "motivo": "m"}, nome_file="",
+                               versione_motore="2.3.0")
+    verifica_risultato(r)
+    for campo in ("protocolli", "da_cache"):
+        with pytest.raises(AssertionError):
+            verifica_risultato({k: v for k, v in r.items() if k != campo})
+    with pytest.raises(AssertionError):
+        verifica_risultato({**r, "protocolli": [{k: v for k, v in r["protocolli"][0].items() if k != "fonte"}]})
 
 
 def test_adattatore_scheda_vuota():

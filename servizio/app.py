@@ -90,23 +90,35 @@ def crea_app(analizzatore: Callable | None = None, impostazioni: dict | None = N
             stato.lavori.pop(k, None)
             log.info("lavoro=%s evento=scaduto_senza_conferma", k)
 
+    def dalla_cache(lavoro: Lavoro) -> dict | None:
+        """Risultato salvato adattato alla richiesta attuale; None (si rianalizza) per qualsiasi problema."""
+        salvato = cache.leggi(lavoro.sha256)
+        if salvato is None:
+            return None
+        try:
+            risultato = ricalcola_protocolli(salvato, lavoro.nome_file)
+        except Exception as e:
+            log.warning("lavoro=%s evento=cache_inutilizzabile tipo=%s", lavoro.id_lavoro, type(e).__name__)
+            return None
+        return {**risultato, "documento": {"id": lavoro.documento_id, "sha256": lavoro.sha256}, "da_cache": True}
+
     def esegui(id_lavoro: str, job: dict) -> None:
         lavoro = job["lavoro"]
         job["stato"] = "in_corso"
         inizio = time.monotonic()
         log.info("lavoro=%s evento=avviato", id_lavoro)
         try:
-            salvato = cache.leggi(lavoro.sha256)
-            if salvato is not None:
-                risultato = ricalcola_protocolli(salvato, lavoro.nome_file)
-                risultato = {**risultato, "documento": {"id": lavoro.documento_id, "sha256": lavoro.sha256},
-                             "da_cache": True}
-            else:
+            risultato = dalla_cache(lavoro)
+            salvato = risultato is not None
+            if not salvato:
                 risultato = analizzatore(lavoro)
-                cache.scrivi(lavoro.sha256, {**risultato, "da_cache": False})
+                if lavoro.errori_lettura:  # errore passeggero del VLM: non si conserva
+                    log.info("lavoro=%s evento=non_in_cache errori_lettura=%d", id_lavoro, lavoro.errori_lettura)
+                else:
+                    cache.scrivi(lavoro.sha256, risultato)
             esito = {"id_lavoro": id_lavoro, "stato": "completato", "risultato": risultato}
             log.info("lavoro=%s evento=completato da_cache=%d secondi=%.1f conteggi=%s tempi=%s", id_lavoro,
-                     salvato is not None, time.monotonic() - inizio, json.dumps(lavoro.conteggi),
+                     salvato, time.monotonic() - inizio, json.dumps(lavoro.conteggi),
                      json.dumps(lavoro.tempi))
         except LavoroAnnullato:
             esito = None

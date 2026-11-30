@@ -1,11 +1,12 @@
 """Verifica delle risposte contro il contratto 1.3 (schemi JSON in tests/contratto/).
 
-Gli schemi in tests/contratto/ seguono applicazione-completa-esposti/backend/motore/contratto/
-schema_*.json (vedi docs/diario.md per le impronte e le differenze); in più si controllano le
+Gli schemi in tests/contratto/ sono copie di applicazione-completa-esposti/backend/motore/contratto/
+schema_*.json 1.3 (vedi docs/diario.md per le impronte); in più si controllano le
 regole di coerenza di contratto/modelli.py (pagine in ordine e senza doppioni, lettura_incerta
 coerente con le pagine) e quelle del contratto 1.3 sui protocolli: al massimo un proprio, per
 primo; niente doppioni (numero, anno, ruolo); `protocollo` pari al proprio; anno dedotto solo
-con un anno; dal nome del file anno e data null.
+con un anno; dal nome del file anno e data null; `protocolli`, `da_cache` e tutti i campi di
+ogni protocollo presenti (lo schema dell'applicazione li ammette mancanti per i risultati 1.2).
 """
 import json
 from pathlib import Path
@@ -24,8 +25,15 @@ def errori(schema: dict, dato: dict) -> list[str]:
     return sorted(f"{'/'.join(map(str, e.absolute_path))}: {e.message[:120]}" for e in v.iter_errors(dato))
 
 
+CAMPI_PROTOCOLLO = {"numero", "anno", "anno_dedotto", "data", "ruolo", "fonte", "frase", "pagina"}
+
+
 def verifica_protocolli(r: dict) -> None:
+    # dalla 1.3 obbligatori (gli schemi dell'applicazione li lasciano facoltativi per accettare la 1.2)
+    assert isinstance(r.get("protocolli"), list), "protocolli mancante"
+    assert isinstance(r.get("da_cache"), bool), "da_cache mancante"
     elenco = r["protocolli"]
+    assert all(set(p) == CAMPI_PROTOCOLLO for p in elenco), "campi del protocollo mancanti o in più"
     propri = [p for p in elenco if p["ruolo"] == "proprio"]
     assert len(propri) <= 1, "più di un protocollo proprio"
     assert not propri or elenco[0] is propri[0], "il proprio non è il primo"

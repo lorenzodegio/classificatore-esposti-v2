@@ -11,9 +11,10 @@ Contratto 1.3: `verbale_sopralluogo` (verbale di sopralluogo, accertamento,
 ispezione o controllo, di qualunque ente) si decide con una regola sulle prime
 righe del documento, senza domande in più all'LLM: una riga che COMINCIA con
 "Verbale di sopralluogo / accertamento / ispezione / controllo" (anche "Verbale
-n. … di …", "Verbale ispettivo") fra le prime righe non vuote della prima pagina
-con testo. La riga deve iniziare con "Verbale": "Oggetto: trasmissione verbale di
-sopralluogo" in una lettera non basta. La regola viene prima di tutte le altre
+n. … [del gg/mm/aaaa] di …", "Verbale dei controlli", "Verbale ispettivo") fra le
+prime righe non vuote della prima pagina con testo, anche su due righe ("VERBALE" /
+"DI SOPRALLUOGO"). La riga deve iniziare con "Verbale": "Oggetto: trasmissione verbale di
+sopralluogo" in una lettera non basta. Quando la regola decide, l'LLM del tipo non si chiama. La regola viene prima di tutte le altre
 (anche dei riscontri ATS: un verbale redatto da ATS è un verbale); il motivo cita
 la riga e la pagina.
 """
@@ -29,7 +30,9 @@ CODICI = ["esposto", "inoltro_per_competenza", "richiesta_ente", "riscontro_ats"
           "integrazione", "verbale_sopralluogo", "altro"]
 RIGHE_TITOLO = 15   # righe non vuote della prima pagina con testo in cui si cerca il titolo del verbale
 VERBALE = re.compile(
-    r"^[^\w]*verbale\b(?:\s+(?:n(?:r|um)?\.?|n°|nº)\s*[\w/.\-]+)?\s+(?:di\s+|d['’]\s*)?"
+    r"^[^\w]*verbale\b(?:\s+(?:n(?:r|um)?\.?|n°|nº)\s*[\w/.\-]+)?"
+    r"(?:\s+(?:del|in\s+data)\s+\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{2,4})?"
+    r"\s+(?:di\s+|d['’]\s*|dei\s+|degli\s+|delle\s+|del\s+)?"
     r"(?:avvenuto\s+|congiunto\s+)?(?P<tipo>sopralluog\w*|accertament\w*|ispezion\w*|ispettiv\w*|controll\w*)",
     re.IGNORECASE)
 NON_RIDEFINIBILI = {"riscontro_ats", "lettera_avvocato"}
@@ -62,12 +65,16 @@ def verbale(pagine: list[dict]) -> dict | None:
         righe = [r.strip() for r in (p.get("testo") or "").splitlines() if r.strip()]
         if not righe:
             continue
-        for riga in righe[:RIGHE_TITOLO]:
-            m = VERBALE.match(riga)
+        for i, riga in enumerate(righe[:RIGHE_TITOLO]):
+            titolo = riga
+            m = VERBALE.match(titolo)
+            if not m and i + 1 < len(righe) and re.fullmatch(r"[^\w]*verbale\b.*", riga, re.IGNORECASE):
+                titolo = f"{riga} {righe[i + 1]}"  # titolo su due righe: "VERBALE" / "DI SOPRALLUOGO"
+                m = VERBALE.match(titolo)
             if m:
                 return {"valore": "verbale_sopralluogo",
                         "motivo": f"Il titolo del documento indica un verbale di {m['tipo'].lower()} "
-                                  f"(«{tronca(riga)}», pagina {p['n']})."}
+                                  f"(«{tronca(titolo)}», pagina {p['n']})."}
         return None  # solo la prima pagina con testo
     return None
 
@@ -93,6 +100,9 @@ def decidi(da_scheda: str, risposta: dict, pagine: list[dict]) -> dict:
 
 
 def classifica(doc: dict, sch: dict, cfg: dict) -> dict:
+    v = verbale(doc["pagine"])
+    if v:
+        return v  # la regola del titolo ha già deciso: nessuna chiamata all'LLM
     da_scheda = sch.get("tipo_documento", "altro")
     utente = f"Tipo attribuito: {da_scheda}\n\nTesto del documento:\n{testo_per_llm(doc)}"
     return decidi(da_scheda, chiedi_json(cfg["llm"], SISTEMA, utente, schema()), doc["pagine"])

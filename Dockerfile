@@ -15,7 +15,7 @@ RUN apt-get update \
         fonts-crosextra-carlito fonts-crosextra-caladea \
  && rm -rf /var/lib/apt/lists/*
 
-# Servizio HTTP (servizio/, contratto 1.1): FastAPI + uvicorn + python-multipart;
+# Servizio HTTP (servizio/, contratto 1.3): FastAPI + uvicorn + python-multipart;
 # httpx (TestClient) e jsonschema per i test di contratto.
 RUN pip install \
         pypdfium2==4.30.0 \

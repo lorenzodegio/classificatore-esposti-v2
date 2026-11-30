@@ -92,6 +92,9 @@ class Catena:
                 letture += 1
                 # una pagina è letta quando l'hanno letta entrambi i lettori: metà per passata
                 lavoro.avanzamento = {"pagine_lette": digitali + letture // 2, "pagine_totali": totali}
+        # letture fallite (per esempio un timeout di Ollama): il risultato non si conserva in cache
+        lavoro.errori_lettura = sum(1 for per_pagina in letture_per_lettore.values()
+                                    for r in per_pagina.values() if r.get("errore"))
         estrai.completa(doc, letture_per_lettore.get("principale", {}), letture_per_lettore.get("secondo", {}),
                         cfg["vlm"]["divergenza_incerta_pct"])
         lavoro.avanzamento = {"pagine_lette": totali, "pagine_totali": totali}

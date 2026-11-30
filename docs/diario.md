@@ -292,16 +292,77 @@ scrive l'applicazione (`docs/contratto_motore.md`); qui le scelte prese da solo.
     `digitali/verbale_sopralluogo.pdf` (verbale che richiama l'esposto),
     `digitali/nota_senza_anno.pdf` (protocollo senza anno, anno dedotto). Comuni, persone e
     numeri inventati (Borgoverde, Castelrovo, Pievalta; example.com). `versione_motore` 2.3.0.
-51. **Confronto con il modello dell'applicazione** (`backend/motore/contratto/modelli.py` 1.3,
-    letto il 30/11/2026; i suoi `schema_*.json` erano ancora quelli della 1.2). Stessi campi e
-    tipi. Differenze, tutte nel senso che il motore è più stretto: nell'applicazione `protocolli`
-    e `da_cache` sono facoltativi nello schema e resi obbligatori per i risultati 1.3 da un
-    validatore (per accettare ancora i risultati 1.2); `anno_dedotto` e `fonte` hanno un valore
-    predefinito (qui obbligatori); `anno` è limitato a 1900–2999 (qui solo intero). Ogni
-    risultato del motore è valido anche per il modello dell'applicazione. Quando l'applicazione
-    pubblica i suoi schemi 1.3 vanno ricopiati qui (le regole in più restano in
-    `tests/verifica_contratto.py`).
+51. **Confronto con l'applicazione** (nota corretta dopo la revisione, vedi punto 53). Al
+    momento del commit c4edeb3 gli schemi dell'applicazione erano ancora 1.2 e il confronto era
+    fatto sul suo `modelli.py` 1.3; ora gli schemi 1.3 dell'applicazione esistono e sono
+    ricopiati in `tests/contratto/` (punto 53). Stessi campi e tipi; lo schema dell'applicazione
+    lascia `protocolli` e `da_cache` facoltativi (obbligatori per i risultati 1.3 tramite il
+    validatore di `modelli.py`, per accettare ancora la 1.2), dà un valore predefinito ad
+    `anno_dedotto` e `fonte` e limita `anno` a 1900–2999. Il motore emette sempre tutti i campi.
 52. Una sola prova con Ollama vero sui sintetici (unico autorizzato alla GPU per questo lavoro):
     9 su 9 conformi, cache verificata; tempi in `docs/stato.md`. Nuova impronta della
     configurazione `4814db2a1a8973ee` (motivo in `docs/stato.md`). `CLAUDE.md`: solo la riga di
     stato "1.2" → "1.3", fini riga CRLF mantenute.
+
+## 30/11/2026 — correzioni dopo la revisione di c4edeb3 (revisore R, tramite il coordinatore)
+
+53. **Schemi**: ricopiati gli `schema_*.json` 1.3 dell'applicazione (`schema_risultato.json`
+    sha256 `20e7c8823c09…`, `schema_stato_lavoro.json` sha256 `d570688de781…`; il suo
+    `docs/contratto_motore.md` è ancora quello della 1.2, sha256 `79a21dafc4da…`). Poiché lo schema
+    ammette `protocolli` e `da_cache` mancanti (risultati 1.2), `tests/verifica_contratto.py`
+    controlla in più che il motore li emetta sempre, con tutti i campi di ogni protocollo.
+54. **Cache ed errori passeggeri** (punto 1): la catena conta le letture del VLM fallite
+    (`Lavoro.errori_lettura`, per esempio un timeout di Ollama con testo vuoto, di uno qualsiasi
+    dei due lettori); con almeno una il risultato si restituisce ma non si salva in cache, così
+    la richiesta successiva rianalizza. Il troncamento (`troncato`) non conta: è deterministico.
+55. **Scrittura della cache** (punto 2): in caso di qualsiasi eccezione (disco pieno, dato non
+    serializzabile) il temporaneo si cancella e il lavoro resta completato; all'avvio si
+    cancellano i `.scrittura*.tmp` rimasti da un'interruzione. **Lettura** (suggerimento d):
+    qualsiasi errore o forma inattesa = voce assente, si rianalizza e si sovrascrive; anche un
+    errore nel ricalcolo dei protocolli su una voce fa rianalizzare. **Voce senza `documento`**
+    (suggerimento f): si salvano `sha256` e il risultato senza `documento` né `da_cache`; il
+    servizio rimette `documento` della richiesta attuale. Le voci del formato precedente valgono
+    come assenti (e comunque la chiave è cambiata con l'impronta).
+56. **Riga sopra il numero** (punto 3, regressione rispetto alla 1.2): sulla riga precedente
+    contano solo i richiami che chiedono un numero ("rif.", "riferimento a", "in riscontro/
+    risposta a", "vs./ns. nota/prot./lettera/richiesta/segnalazione", "a seguito del/della …",
+    "alla/della/la/citata nota"), mai su righe "Oggetto: …" o titoli tutti in maiuscolo
+    ("ESPOSTO", "NOTA INFORMATIVA"). Sulla stessa riga i richiami restano quelli del punto 42.
+57. **Proprio e richiamato con lo stesso numero** (punto 4): il proprio è la prima indicazione
+    senza richiamo il cui numero non è già stato richiamato PRIMA nell'ordine di lettura (una
+    copia dell'esposto allegata al riscontro ha il timbro dell'esposto, già "Rif. prot." a
+    pagina 1); un richiamato uguale al proprio si toglie ("… citare il ns. prot." dello stesso
+    numero). Scelta "prima" e non "ovunque": altrimenti il proprio citato più avanti come "ns.
+    prot." smetterebbe di essere proprio.
+58. **Forme del numero** (punti 5 e 6): anno/numero ("2025/0005120") si scambia quando il primo
+    sembra un anno e il secondo ha almeno 3 cifre e non sembra un anno; con due anni apparenti
+    ("2031/2025") vale numero/anno. Quattro cifre 19xx/20xx senza un anno dopo ("Prot. 2025 tel
+    …") non sono un numero: si perde un vero protocollo 2031 scritto senza anno, caso ritenuto
+    più raro dell'errore. Lette in più: "n.ro", fino a due parole fra "prot." e "n." ("Prot. ATS
+    n.", "Protocollo generale n."), timbro su due righe con la data subito dopo il numero
+    ("PROTOCOLLO GENERALE" / "0005120 11/04/2025"), "Vs./Ns. rif. <numero>" (sempre richiamato),
+    "-AAAA", "/AA" (anno scritto a due cifre: 00–50 → 20xx, 51–99 → 19xx; non dedotto; la frase
+    conserva "/25"), uno spazio di OCR dopo gli zeri iniziali ("0005 120"; solo se il numero
+    comincia con 0, per non unire due numeri vicini).
+59. **Verbale** (suggerimenti a, c): titolo anche su due righe ("VERBALE" / "DI SOPRALLUOGO"),
+    con data ("Verbale n. 12 del 11/04/2025 di sopralluogo"), "Verbale dei controlli …". Quando la
+    regola decide, `tipo_documento.classifica` non chiama l'LLM (una chiamata in meno per i
+    verbali). `Dockerfile`: commento "contratto 1.1" → "1.3" (suggerimento j).
+60. **Annotati, codice invariato** (rilievi b, e, g, h, i, k):
+    - b: "Verbale di controllo qualità consegna merci" in testa diventa `verbale_sopralluogo`
+      (falso positivo accettato: la regola guarda solo il titolo; raro fra i documenti del servizio).
+    - e: la cache non scade; è conforme alla specifica (si svuota cancellando il volume) e la
+      chiave cambia a ogni cambio di versione o configurazione.
+    - g: un CAP nel nome del file (5 cifre) può diventare il proprio di ripiego: regola ereditata
+      da `cerchio2/consegna.da_nome` (primo gruppo di 5-7 cifre fuori dalle date); da rivedere
+      insieme alla lettura dei nomi reali (solo conteggi).
+    - h: "protocollo 1234 di intesa" (e con le due parole ammesse fra "prot." e il numero, anche
+      "protocollo di intesa n. 123") si legge come protocollo: falso positivo noto.
+    - i: l'impronta che entra nella chiave della cache include `config/servizio.toml`: cambiare
+      solo un'impostazione del servizio (tempi, limiti) invalida la cache. Accettato: prudente.
+    - k: l'anno dedotto di un richiamato viene dall'anno del proprio o del documento; un
+      riscontro di gennaio che richiama un esposto di dicembre senza anno riceve l'anno sbagliato.
+      È marcato `anno_dedotto: true` e l'applicazione lo tratta come incerto.
+61. Una sola prova con Ollama vero dopo le correzioni (tocca il tipo): 9 su 9 conformi agli
+    schemi 1.3 dell'applicazione, cache verificata; tempi in `docs/stato.md`. Nuova impronta
+    della configurazione `4188a4f7d3ac06ee` (motivo in `docs/stato.md`).

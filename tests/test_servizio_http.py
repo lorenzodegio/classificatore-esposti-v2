@@ -23,8 +23,9 @@ PDF_FINTO = b"%PDF-1.4\n% documento finto per i test del trasporto\n"
 class Finto:
     """Analizzatore finto: aspetta il via (se richiesto), avanza per pagine, poi risponde."""
 
-    def __init__(self, pagine=3, errore=None, attendi=False, versione="2.3.0", testo="pagina {n}"):
+    def __init__(self, pagine=3, errore=None, attendi=False, versione="2.3.0", testo="pagina {n}", errori_lettura=0):
         self.pagine, self.errore, self.chiamate, self.versione, self.testo = pagine, errore, 0, versione, testo
+        self.errori_lettura = errori_lettura
         self.via = threading.Event()
         if not attendi:
             self.via.set()
@@ -42,6 +43,7 @@ class Finto:
             lavoro.avanzamento = {"pagine_lette": i + 1, "pagine_totali": self.pagine}
         if isinstance(self.errore, Exception):
             raise self.errore
+        lavoro.errori_lettura = self.errori_lettura
         doc = {"pagine": [{"n": i + 1, "modalita": "digitale", "testo": self.testo.format(n=i + 1), "lettura_incerta": False,
                            "divergenza_pct": None, "segnali": []} for i in range(self.pagine)]}
         return contratto_v1.risultato(
@@ -114,6 +116,67 @@ def test_cache_stesso_documento_nessuna_nuova_analisi(imp, tmp_path):
     # contenuto diverso: nuova analisi
     altro, _ = _invia(c, contenuto=PDF_FINTO + b"%altro\n")
     assert _attendi(c, altro)["risultato"]["da_cache"] is False and f.chiamate == 2
+
+
+def test_revisione_1_errori_di_lettura_non_vanno_in_cache(imp, tmp_path):
+    f = Finto(errori_lettura=1)
+    c = _client(f, imp)
+    for _ in range(2):
+        id_lavoro, _ = _invia(c)
+        assert _attendi(c, id_lavoro)["risultato"]["da_cache"] is False
+    assert f.chiamate == 2 and c.get("/v1/salute").json()["cache"] == {"voci": 0}
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_revisione_2_scrittura_fallita_non_fa_fallire_il_lavoro(imp, tmp_path, monkeypatch):
+    import servizio.cache as modulo_cache
+    def disco_pieno(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(modulo_cache.os, "replace", disco_pieno)
+    c = _client(Finto(), imp)
+    id_lavoro, _ = _invia(c)
+    assert _attendi(c, id_lavoro)["stato"] == "completato"
+    assert list((tmp_path / "cache").iterdir()) == []  # nessun temporaneo rimasto
+    monkeypatch.undo()
+    # errore non di sistema (dato non serializzabile): nessuna eccezione, nessun temporaneo
+    cache = modulo_cache.Cache(tmp_path / "cache", "2.3.0", "prova")
+    cache.scrivi("a" * 64, {"versione_motore": "2.3.0", "pagine": [], "scheda": {}, "strano": object()})
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_revisione_2_temporanei_rimasti_cancellati_all_avvio(imp, tmp_path):
+    cartella = tmp_path / "cache"
+    cartella.mkdir()
+    (cartella / ".scritturaabc123.tmp").write_text('{"risultato": {"pagine": [{"testo": "parz')
+    _client(Finto(), imp)
+    assert list(cartella.iterdir()) == []
+
+
+@pytest.mark.parametrize("voce", ['{"sha256": null, "risultato": {"documento": null}}', '{"risultato": null}',
+                                  '[1, 2]', '{"sha256": "x"', ''])
+def test_revisione_d_voce_malformata_si_rianalizza_e_si_sovrascrive(imp, tmp_path, voce):
+    from servizio.cache import Cache
+    sha = hashlib.sha256(PDF_FINTO).hexdigest()
+    chiave = Cache(tmp_path / "cache", imp["versione_motore"], "prova").chiave(sha)
+    imp["cache"] = {**imp["cache"], "impronta": "prova"}
+    (tmp_path / "cache" / f"{chiave}.json").write_text(voce)
+    f = Finto()
+    c = _client(f, imp)
+    for atteso in (False, True):  # prima si rianalizza (e si sovrascrive), poi la voce è buona
+        id_lavoro, _ = _invia(c)
+        s = _attendi(c, id_lavoro)
+        assert s["stato"] == "completato" and s["risultato"]["da_cache"] is atteso
+    assert f.chiamate == 1
+
+
+def test_revisione_f_la_voce_non_contiene_l_id_del_documento(imp, tmp_path):
+    c = _client(Finto(), imp)
+    id_lavoro, _ = _invia(c)
+    _attendi(c, id_lavoro)
+    (voce,) = list((tmp_path / "cache").iterdir())
+    salvato = json.loads(voce.read_text(encoding="utf-8"))
+    assert "documento" not in salvato["risultato"] and "da_cache" not in salvato["risultato"]
+    assert b"doc-1" not in voce.read_bytes()
 
 
 def test_cache_id_della_richiesta_attuale_e_nome_del_file(imp):

@@ -1,32 +1,45 @@
 """Protocolli letti dal testo del documento (e dal nome del file), contratto 1.3.
 
-Deterministico, nessun modello. Si leggono TUTTE le indicazioni di protocollo
-("Prot.", "Protocollo", "prot. n.", "Prot. N°" seguiti da 3-7 cifre) e per
-ognuna si decide il ruolo con regole sul testo che la precede:
+Deterministico, nessun modello. Si leggono TUTTE le indicazioni di protocollo e
+per ognuna si decide il ruolo con regole sul testo che la precede.
 
+Forme lette (TROVA):
+- "Prot." / "Protocollo" con al più due parole prima del numero ("Prot. ATS n.",
+  "Protocollo generale n."), "n." / "n.ro" / "nr." / "N°" facoltativi; il numero
+  può andare a capo (timbro su due righe: "PROTOCOLLO GENERALE" / "0005120 11/04/2025");
+- "Vs. rif." / "Ns. rif." seguiti dal numero, senza la parola "prot." (sempre richiamati);
+- numero di 3-7 cifre, anche con uno spazio di OCR dopo gli zeri iniziali ("0005 120");
+  anno dopo "/" o "-" ("/2025", "-2025") o a due cifre dopo "/" ("/25" → 2025, scritto);
+  forma anno/numero ("2025/0005120"): si scambiano. Quattro cifre che sembrano un anno
+  senza un numero dopo ("Prot. 2025 tel …") non sono un numero di protocollo.
+
+Ruolo:
 - **richiamato** (protocollo di un altro documento) se subito prima, sulla stessa
   riga, c'è un richiamo: "rif.", "riferimento", "in riscontro a", "in risposta a",
   "vs." / "vostra", "ns." / "nostra", "nota", "a seguito", "segnalazione",
   "esposto", "precedente", "di cui al", "relativa a" e simili (MARCATORI). Se il
-  numero è a inizio riga, conta anche la coda della riga precedente quando il
-  richiamo vi resta "aperto" ("In riscontro alla Vs. nota" / "prot. n. …").
+  numero è a inizio riga conta anche la coda della riga precedente, ma solo con un
+  richiamo che chiede un numero ("rif.", "riferimento a", "in riscontro/risposta a",
+  "vs./ns. nota/prot.", "a seguito della …", "alla nota") rimasto aperto; non contano
+  le righe "Oggetto: …" né i titoli tutti in maiuscolo ("ESPOSTO", "NOTA INFORMATIVA").
   Il testo considerato parte dalla fine dell'indicazione precedente sulla stessa
   riga, così "Prot. n. A del … - Rif. prot. B" dà A proprio e B richiamato.
 - **proprio** (il protocollo assegnato a questo documento: timbro, intestazione)
-  la PRIMA indicazione senza richiamo, nell'ordine delle pagine. Al massimo uno:
-  le indicazioni successive senza richiamo con un numero diverso sono di altri
-  documenti (per esempio il protocollo di un ente dentro un'email inoltrata) e
-  valgono come richiamate.
+  la PRIMA indicazione senza richiamo, nell'ordine delle pagine, con un numero che
+  non sia già stato richiamato prima (una copia dell'esposto allegata a un riscontro
+  porta il timbro dell'esposto, già richiamato dal riscontro). Al massimo
+  uno. Le altre indicazioni senza richiamo con un numero diverso sono di altri
+  documenti e valgono come richiamate; un richiamato uguale al proprio si toglie.
 - **nome del file**: se il testo non ha un proprio e il numero del nome del file
   non è già tra i richiamati, il numero del nome è il proprio (`fonte: nome_file`,
   anno null, data null, frase "(nome del file) …", pagina 1).
 
-Numero sempre a 7 cifre, SENZA anno. Anno: scritto accanto al numero ("/2025")
-o nella data che segue il numero ("del 08/04/2025", che è la data del
-protocollo) → `anno_dedotto: false`; altrimenti dalla data del protocollo proprio
-(timbro) o, in mancanza, dalla data del documento → `anno_dedotto: true`;
-altrimenti null. Ordine: il proprio, poi i richiamati nell'ordine delle pagine;
-niente doppioni (stesso numero, anno e ruolo: resta la prima occorrenza).
+Numero sempre a 7 cifre, SENZA anno. Anno: scritto accanto al numero o nella data
+che segue il numero ("del 08/04/2025", o subito dopo nel timbro) → `anno_dedotto:
+false`; altrimenti dalla data del protocollo proprio (timbro) o, in mancanza, dalla
+data del documento → `anno_dedotto: true`; altrimenti null. Ordine: il proprio, poi
+i richiamati nell'ordine delle pagine; niente doppioni (stesso numero, anno e
+ruolo: resta la prima occorrenza).
 
 Il campo storico `protocollo` (forma 1.2) è il proprio, con "/AAAA" solo se l'anno
 non è dedotto (`storico`).
@@ -41,23 +54,34 @@ CIFRE = 7
 MESI = {m: i for i, m in enumerate(["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
                                     "agosto", "settembre", "ottobre", "novembre", "dicembre"], 1)}
 
-PROTOCOLLO = re.compile(
-    r"(?<![\w])prot(?:ocollo)?\b\.?\s*"
-    r"(?:(?:n|nr|num|no)\b\.?\s*|n°\s*|nº\s*)?[:.]?\s*"
-    r"(?P<numero>\d{3,7})(?:\s*/\s*(?P<anno>(?:19|20)\d{2}))?(?!\d)",
-    re.IGNORECASE)
+_N = r"(?:(?:n\.?\s*ro|nr|num|no|n)\b\.?\s*|n[°º]\s*)?[:.]?\s*"   # "n." "n.ro" "nr." "N°" facoltativi
+_PAROLA = r"(?:[^\S\n]+(?!(?:n|nr|no|num)\b)[^\W\d_]{2,}\.?)"     # "ATS", "generale" fra prot e n.
+PREFISSO_PROT = r"(?<![\w])prot(?:ocollo)?\b\.?" + _PAROLA + r"{0,2}\s*" + _N
+PREFISSO_RIF = r"(?<![\w])(?:vs|ns|vostr[oa]|nostr[oa])\b\.?[^\S\n]*rif(?:erimento)?\b\.?\s*" + _N
+CORPO = (r"(?P<primo>0\d{0,3}[ ]\d{3}(?!\d)|\d{1,7})"
+         r"(?:[^\S\n]*(?P<sep>[/\-])[^\S\n]*(?P<secondo>\d{1,7}))?(?!\d)")
+TROVA = re.compile(r"(?:(?P<rif>" + PREFISSO_RIF + r")|" + PREFISSO_PROT + r")" + CORPO, re.IGNORECASE)
+ANNO_SIMILE = re.compile(r"(?:19|20)\d{2}")
+
 DATA_NUMERICA = r"(?P<g>\d{1,2})\s*[/.\-]\s*(?P<m>\d{1,2})\s*[/.\-]\s*(?P<a>(?:19|20)\d{2})"
 DATA_ESTESA = r"(?P<g2>\d{1,2})\s*[°º]?\s+(?P<mese>" + "|".join(MESI) + r")\s+(?P<a2>(?:19|20)\d{2})"
 DATA_DOPO = re.compile(r"\s*,?\s*(?:del\s+|dell['’]\s*|in\s+data\s+|data\s+)(?:" + DATA_NUMERICA + "|" + DATA_ESTESA + ")",
                        re.IGNORECASE)
+DATA_TIMBRO = re.compile(r"[^\S\n]+" + DATA_NUMERICA + r"(?!\d)")   # "0005120 11/04/2025" (timbro)
 # Richiami a un altro documento, nel testo che precede il numero (stessa riga).
 MARCATORI = re.compile(
     r"\b(?:rif\b|riferiment\w*|riscontr\w*|rispost\w*|vs\b|vostr\w*|ns\b|nostr\w*|nota\b|note\b|"
     r"seguito|segnalazion\w*|espost\w*|precedent\w*|richiam\w*|citat\w*|di\s+cui\s+al|relativ\w*|"
     r"allegat\w*)", re.IGNORECASE)
-# Coda della riga precedente con un richiamo ancora "aperto": al più 4 parole dopo il richiamo,
-# senza fine di frase (il punto delle abbreviazioni "rif." "vs." è ammesso).
-APERTO = re.compile(MARCATORI.pattern + r"\.?(?:[^\S\n]*[\w'’]+\.?){0,4}[^\S\n,;:]*$", re.IGNORECASE)
+# Riga precedente: solo richiami che chiedono un numero, ancora "aperti" (al più 4 parole dopo,
+# senza fine di frase; il punto delle abbreviazioni "rif." "vs." è ammesso).
+APERTO = re.compile(
+    r"(?:\brif(?:erimento)?\b\.?(?:\s+(?:a|al|alla|alle|ai|agli)\b)?"
+    r"|\bin\s+(?:riscontro|risposta)\s+(?:a|al|alla|alle|ai|agli)\b"
+    r"|\b(?:vs|ns|vostr[oa]|nostr[oa])\b\.?\s+(?:nota|prot\w*|lettera|richiesta|segnalazione|comunicazione|rif\w*)\b"
+    r"|\ba\s+seguito\s+(?:del|della|dello|dei|delle|di)\b"
+    r"|\b(?:alla|della|la|citata)\s+nota\b)"
+    r"\.?(?:[^\S\n]*[\w'’]+\.?){0,4}[^\S\n,;:]*$", re.IGNORECASE)
 ABBREVIAZIONI = {"rif", "vs", "ns", "n", "nr", "num", "prot", "sig", "sigg", "spett"}
 CODA_PRECEDENTE = 60   # caratteri della riga precedente considerati
 FRASE_PRIMA_MAX = 150  # un richiamo conta solo entro questi caratteri prima del numero (stessa riga)
@@ -86,8 +110,31 @@ def data_iso(testo: str) -> str | None:
 
 def numero(cifre: str, anno: str | int | None = None) -> str:
     """7 cifre, più "/AAAA" solo se l'anno è noto con certezza (forma del campo storico)."""
-    n = cifre.lstrip("0").zfill(CIFRE)
+    n = cifre.replace(" ", "").lstrip("0").zfill(CIFRE)
     return f"{n}/{anno}" if anno else n
+
+
+def _numero_e_anno(m: re.Match) -> tuple[str, int | None, int] | None:
+    """(cifre, anno scritto, fine) dalle parti lette; None se non è un numero di protocollo."""
+    primo = m["primo"].replace(" ", "")
+    sep, secondo = m["sep"], m["secondo"]
+    if secondo is not None:
+        if ANNO_SIMILE.fullmatch(secondo):                        # 5120/2025, 5120-2025
+            cifre, anno, fine = primo, int(secondo), m.end("secondo")
+        elif sep == "/" and ANNO_SIMILE.fullmatch(primo) and len(secondo) >= 3:   # 2025/0005120
+            cifre, anno, fine = secondo, int(primo), m.end("secondo")
+        elif sep == "/" and len(secondo) == 2:                    # 5120/25: anno scritto a due cifre
+            aa = int(secondo)
+            cifre, anno, fine = primo, (2000 + aa if aa <= 50 else 1900 + aa), m.end("secondo")
+        else:
+            cifre, anno, fine = primo, None, m.end("primo")
+    else:
+        cifre, anno, fine = primo, None, m.end("primo")
+    if not 3 <= len(cifre) <= CIFRE:
+        return None
+    if anno is None and ANNO_SIMILE.fullmatch(cifre):
+        return None                                               # "Prot. 2025 tel …": è un anno
+    return cifre, anno, fine
 
 
 def _richiamo(testo: str, inizio_riga: int, da: int, inizio: int) -> int | None:
@@ -101,6 +148,10 @@ def _richiamo(testo: str, inizio_riga: int, da: int, inizio: int) -> int | None:
         return None  # sulla stessa riga c'è già altro testo senza richiamo
     fine_prec = inizio_riga - 1
     coda_da = max(testo.rfind("\n", 0, fine_prec) + 1, fine_prec - CODA_PRECEDENTE)
+    riga_prec = testo[testo.rfind("\n", 0, fine_prec) + 1:fine_prec].strip()
+    lettere = re.sub(r"[^\w]|[\d_]", "", riga_prec)
+    if riga_prec.casefold().startswith("oggetto") or (len(lettere) >= 3 and lettere.isupper()):
+        return None  # oggetto o titolo: non chiede un numero
     coda = testo[coda_da:fine_prec].rstrip()
     ultima = coda.split()[-1] if coda.split() else ""
     if ultima.endswith(".") and ultima.rstrip(".").casefold() not in ABBREVIAZIONI:
@@ -110,14 +161,18 @@ def _richiamo(testo: str, inizio_riga: int, da: int, inizio: int) -> int | None:
 
 
 def _letti(pagine: list[dict]) -> list[dict]:
-    """Ogni indicazione nel testo: numero, anno scritto, data, posizione del richiamo, frase, pagina."""
+    """Ogni indicazione nel testo: numero, anno scritto, data, se è richiamata, frase, pagina."""
     uscita = []
     for p in pagine:
         testo = p.get("testo") or ""
         fine_prec = 0
-        for m in PROTOCOLLO.finditer(testo):
-            fine, data = m.end(), None
-            dopo = DATA_DOPO.match(testo, m.end())
+        for m in TROVA.finditer(testo):
+            letto = _numero_e_anno(m)
+            if letto is None:
+                continue
+            cifre, anno, fine = letto
+            data = None
+            dopo = DATA_DOPO.match(testo, fine) or DATA_TIMBRO.match(testo, fine)
             if dopo:
                 d = dopo.groupdict()
                 data = (_data(d["g"], d["m"], d["a"]) if d.get("g")
@@ -125,8 +180,10 @@ def _letti(pagine: list[dict]) -> list[dict]:
                 fine = dopo.end()
             inizio_riga = testo.rfind("\n", 0, m.start()) + 1
             richiamo = _richiamo(testo, inizio_riga, max(inizio_riga, fine_prec), m.start())
+            if richiamo is None and m["rif"]:
+                richiamo = m.start()  # "Vs. rif. 4512/2025": richiamato per forma
             frase_da = richiamo if richiamo is not None else m.start()
-            uscita.append({"cifre": m["numero"], "anno": int(m["anno"]) if m["anno"] else None, "data": data,
+            uscita.append({"cifre": numero(cifre), "anno": anno, "data": data,
                            "richiamato": richiamo is not None, "frase": tronca(testo[frase_da:fine]),
                            "pagina": p["n"]})
             fine_prec = fine
@@ -139,10 +196,16 @@ def protocolli(pagine: list[dict], nome_file: str = "", data_documento: str | No
     `pagine`: [{"n", "testo"}]; `data_documento`: data ISO del documento (scheda), per l'anno dedotto.
     """
     letti = _letti(pagine)
-    proprio = next((x for x in letti if not x["richiamato"]), None)
+    proprio, richiamati_prima = None, set()
+    for x in letti:  # il primo senza richiamo il cui numero non è già stato richiamato PRIMA
+        if x["richiamato"]:
+            richiamati_prima.add(x["cifre"])
+        elif x["cifre"] not in richiamati_prima:
+            proprio = x
+            break
     anno_rif = None
     if proprio and (proprio["data"] or proprio["anno"]):
-        anno_rif = proprio["data"].year if proprio["data"] else proprio["anno"]
+        anno_rif = proprio["anno"] or proprio["data"].year
     elif data_documento:
         try:
             anno_rif = dt.date.fromisoformat(data_documento).year
@@ -153,16 +216,14 @@ def protocolli(pagine: list[dict], nome_file: str = "", data_documento: str | No
         anno, dedotto = x["anno"] or (x["data"].year if x["data"] else None), False
         if anno is None and anno_rif is not None:
             anno, dedotto = anno_rif, True
-        return {"numero": numero(x["cifre"]), "anno": anno, "anno_dedotto": dedotto,
+        return {"numero": x["cifre"], "anno": anno, "anno_dedotto": dedotto,
                 "data": x["data"].isoformat() if x["data"] else None, "ruolo": ruolo, "fonte": "testo",
                 "frase": x["frase"], "pagina": x["pagina"]}
 
     uscita = [voce(proprio, "proprio")] if proprio else []
     for x in letti:
-        if x is proprio:
-            continue
-        if not x["richiamato"] and proprio and numero(x["cifre"]) == numero(proprio["cifre"]):
-            continue  # lo stesso timbro ripetuto (per esempio in testa a ogni pagina)
+        if x is proprio or (proprio and x["cifre"] == proprio["cifre"]):
+            continue  # il timbro ripetuto, o il proprio citato di nuovo ("ns. prot." dello stesso numero)
         uscita.append(voce(x, "richiamato"))
     if not proprio:
         dal_file = dal_nome(nome_file)

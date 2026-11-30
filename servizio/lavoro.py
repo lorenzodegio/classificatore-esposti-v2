@@ -21,6 +21,7 @@ class Lavoro:
     avanzamento: dict = field(default_factory=lambda: {"pagine_lette": 0, "pagine_totali": 0})
     tempi: dict = field(default_factory=dict)
     conteggi: dict = field(default_factory=dict)
+    errori_lettura: int = 0  # letture del VLM fallite (errori passeggeri): il risultato non va in cache
 
     def controlla(self) -> None:
         if self.annullato:

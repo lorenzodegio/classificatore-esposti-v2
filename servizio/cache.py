@@ -5,7 +5,8 @@ impronta della configurazione non si rianalizza: si restituisce il risultato
 salvato. La cache contiene SOLO risultati (anche il testo delle pagine), mai il
 documento; sta in un volume Docker dedicato (`sire_cache`, montato in `/cache` solo
 nel servizio `motore`), mai nelle cartelle di lavoro dei dati reali; si cancella
-per intero cancellando il volume. `DELETE /v1/analisi/{id}` non la tocca.
+per intero cancellando il volume. `DELETE /v1/analisi/{id}` non la tocca. Nessuna
+scadenza (conforme alla specifica).
 
 Chiave: sha256 di "<sha256 del documento>|<versione_motore>|<impronta della
 configurazione>". L'impronta della configurazione è quella di
@@ -15,8 +16,13 @@ o modelli senza cambio di versione non restituisce risultati vecchi. Il nome del
 file NON è nella chiave: chi usa la cache ricalcola i protocolli con il nome
 attuale (`cerchio2.contratto_v1.ricalcola_protocolli`).
 
-Un file per voce, `<chiave>.json`, scritto in modo atomico, permessi 600. Una voce
-illeggibile vale come assente. Nessun contenuto nei log.
+Un file per voce, `<chiave>.json`, scritto in modo atomico, permessi 600, senza
+`documento` (l'id è della richiesta che l'ha prodotto) né `da_cache`. Una voce
+illeggibile o di forma inattesa vale come assente (si rianalizza e si sovrascrive).
+Una scrittura fallita non fa mai fallire il lavoro e non lascia temporanei; quelli
+rimasti da un'interruzione si cancellano all'avvio. Il servizio non salva i
+risultati con errori di lettura del VLM (errori passeggeri: `Lavoro.errori_lettura`).
+Nessun contenuto nei log.
 """
 import hashlib
 import json
@@ -28,6 +34,7 @@ from pathlib import Path
 log = logging.getLogger("motore")
 RADICE = Path(__file__).resolve().parents[1]
 ESCLUSI_DALL_IMPRONTA = {"docker-compose.yml"}
+PREFISSO_TEMPORANEO = ".scrittura"
 
 
 def impronta_configurazione(radice: Path = RADICE) -> str:
@@ -49,9 +56,11 @@ class Cache:
         if self.cartella is not None:
             try:
                 self.cartella.mkdir(parents=True, exist_ok=True, mode=0o700)
+                for rimasto in self.cartella.glob(f"{PREFISSO_TEMPORANEO}*.tmp"):  # scritture interrotte
+                    rimasto.unlink(missing_ok=True)
                 prova = tempfile.NamedTemporaryFile(dir=self.cartella, prefix=".prova", delete=True)
                 prova.close()
-            except OSError as e:
+            except Exception as e:
                 log.warning("evento=cache_disattivata tipo=%s", type(e).__name__)
                 self.cartella = None
 
@@ -63,31 +72,40 @@ class Cache:
         return hashlib.sha256(f"{sha256}|{self.versione_motore}|{self.impronta}".encode()).hexdigest()
 
     def leggi(self, sha256: str) -> dict | None:
+        """Il risultato salvato (senza `documento`), oppure None: qualsiasi errore vale come voce assente."""
         if not self.attiva:
             return None
-        percorso = self.cartella / f"{self.chiave(sha256)}.json"
         try:
-            voce = json.loads(percorso.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            voce = json.loads((self.cartella / f"{self.chiave(sha256)}.json").read_text(encoding="utf-8"))
+            r = voce["risultato"]
+            if voce["sha256"] != sha256 or r["versione_motore"] != self.versione_motore \
+                    or not isinstance(r["pagine"], list) or not isinstance(r["scheda"], dict):
+                return None
+            return r
+        except Exception:
             return None
-        r = voce.get("risultato") if isinstance(voce, dict) else None
-        if not isinstance(r, dict) or r.get("documento", {}).get("sha256") != sha256 \
-                or r.get("versione_motore") != self.versione_motore:
-            return None
-        return r
 
     def scrivi(self, sha256: str, risultato: dict) -> None:
+        """Salva il risultato senza `documento` e `da_cache`. Non solleva mai eccezioni."""
         if not self.attiva:
             return
-        destinazione = self.cartella / f"{self.chiave(sha256)}.json"
+        temporaneo = None
         try:
-            fd, temporaneo = tempfile.mkstemp(dir=self.cartella, prefix=".scrittura", suffix=".tmp")
+            salvato = {k: v for k, v in risultato.items() if k not in ("documento", "da_cache")}
+            fd, temporaneo = tempfile.mkstemp(dir=self.cartella, prefix=PREFISSO_TEMPORANEO, suffix=".tmp")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"risultato": risultato}, f, ensure_ascii=False)
+                json.dump({"sha256": sha256, "risultato": salvato}, f, ensure_ascii=False)
             os.chmod(temporaneo, 0o600)
-            os.replace(temporaneo, destinazione)
-        except OSError as e:
+            os.replace(temporaneo, self.cartella / f"{self.chiave(sha256)}.json")
+            temporaneo = None
+        except Exception as e:  # la cache non deve mai far fallire il lavoro
             log.warning("evento=cache_non_scritta tipo=%s", type(e).__name__)
+        finally:
+            if temporaneo is not None:
+                try:
+                    os.unlink(temporaneo)
+                except OSError:
+                    pass
 
     def voci(self) -> int:
         if not self.attiva:

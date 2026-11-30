@@ -82,7 +82,7 @@ operatori precedono i criteri scritti della direzione: parte del disaccordo è u
 ## Servizio HTTP (21/10/2026; contratto 1.3 dal 30/11/2026)
 
 Servizio `motore` (contratto 1.3 dell'applicazione dal 30/11/2026, motore 2.3.0; 1.2 dal
-21/10/2026, 1.1 prima), solo dati sintetici. Decisioni in `docs/diario.md` (1.3: punti 42–52).
+21/10/2026, 1.1 prima), solo dati sintetici. Decisioni in `docs/diario.md` (1.3: punti 42–60).
 
 ### Contratto 1.3 (30/11/2026)
 
@@ -110,6 +110,18 @@ Servizio `motore` (contratto 1.3 dell'applicazione dal 30/11/2026, motore 2.3.0;
 | dalla cache | `digitali/esposto_digitale.pdf` rimandato | 1 | 0 |
 
 Tempi in linea con la 1.2: protocolli, verbale e luogo non aggiungono chiamate ai modelli.
+
+### Correzioni dopo la revisione (30/11/2026, diario punti 53–60)
+
+- Senza GPU: **97 test superati** (uno per ogni correzione: cache ed errori del VLM, scrittura e
+  lettura della cache, voce senza id, riga sopra il numero, numero già richiamato, anno/numero,
+  forme nuove del numero, verbale su due righe e senza chiamata all'LLM, verifiche 1.3).
+- Con Ollama vero (una sola prova): **9 su 9** conformi agli schemi 1.3 dell'applicazione,
+  stessi tipi e protocolli della prova precedente; cache verificata (0,0 s). Secondi: digitale
+  26, Word 18, scansione 72, manoscritti 46/44/40, nuovi digitali 16 (riscontro), 16 (verbale:
+  una chiamata LLM in meno), 18 (nota).
+- `cache.voci` conta anche le voci delle versioni precedenti della configurazione (chiave
+  diversa, non più lette): si tolgono solo cancellando il volume.
 
 ### Test (contratto 1.2, 21/10/2026)
 
@@ -145,6 +157,11 @@ il PDF digitale contro 24 s; un foglio a mano subito dopo un riavvio di Ollama: 
 insieme in VRAM (`OLLAMA_MAX_LOADED_MODELS=1`, diario n. 28).
 
 ### Impronta della configurazione
+
+**Dopo la revisione (30/11/2026): impronta complessiva `4188a4f7d3ac06ee`** (prima `4814db2a1a8973ee`
+in c4edeb3): cambiati `cerchio2/protocollo.py` (forme e regole dei protocolli),
+`cerchio2/tipo_documento.py` (verbale, nessuna chiamata LLM quando decide il titolo),
+`servizio/catena.py` (conteggio delle letture fallite). Estrazione, scheda e decisione invariate.
 
 **Contratto 1.3 (30/11/2026): impronta complessiva `4814db2a1a8973ee`** (prima `5ffcd75227630b09`).
 Perché è cambiata: `cerchio2/protocollo.py` (tutti i protocolli, ruolo, anno dedotto),

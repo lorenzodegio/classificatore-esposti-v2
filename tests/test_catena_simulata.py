@@ -207,3 +207,29 @@ def test_cache_seconda_richiesta_senza_modelli(client):
     assert r2["da_cache"] is True and r2["documento"]["id"] == "doc-copia"
     assert r2["protocollo"] is None and r2["protocolli"] == []  # il protocollo veniva dal nome del file
     assert r2["pagine"] == r1["pagine"] and r2["proposta"] == r1["proposta"]
+
+
+def test_revisione_1_errore_del_vlm_non_va_in_cache(client, monkeypatch):
+    def con_errore(png, cfg):  # il lettore principale va in timeout sulla pagina 2: testo vuoto, errore
+        r = finto_trascrivi(png, cfg)
+        principale = vlm.per_lettore(modulo_catena.config.carica(), "principale")["vlm"]["modello"]
+        if cfg["vlm"]["modello"] == principale and png.decode().endswith("|1"):
+            return {**r, "testo": "", "errore": "TimeoutError"}
+        return r
+    monkeypatch.setattr(vlm, "trascrivi", con_errore)
+    r1 = _analizza(client, "scansioni/email_inoltrata.pdf")["risultato"]
+    assert r1["da_cache"] is False and r1["lettura_incerta"]
+    monkeypatch.setattr(vlm, "trascrivi", finto_trascrivi)  # Ollama di nuovo a posto: si rianalizza
+    CHIAMATE.update(llm=0, vlm=0)
+    r2 = _analizza(client, "scansioni/email_inoltrata.pdf")["risultato"]
+    assert r2["da_cache"] is False and CHIAMATE["vlm"] > 0 and not r2["lettura_incerta"]
+    assert _analizza(client, "scansioni/email_inoltrata.pdf")["risultato"]["da_cache"] is True
+
+
+def test_revisione_c_verbale_senza_domanda_del_tipo(client):
+    CHIAMATE.update(llm=0, vlm=0)
+    _analizza(client, "digitali/riscontro_rif.pdf")
+    con_domanda = CHIAMATE["llm"]
+    CHIAMATE.update(llm=0, vlm=0)
+    _analizza(client, "digitali/verbale_sopralluogo.pdf")
+    assert CHIAMATE["llm"] == con_domanda - 1  # scheda, decisione, frasi, temi: non il tipo
