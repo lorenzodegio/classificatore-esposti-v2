@@ -184,6 +184,49 @@ def test_revisione_6_frasi():
     assert protocollo.protocolli(_p("Vs. rif. 4512/2025"))[0]["frase"] == "Vs. rif. 4512/2025"
 
 
+@pytest.mark.parametrize("testo, ruolo", [
+    ("Oggetto: Segnalazione cani\nProt. n. 5120/2025", "proprio"),
+    ("ESPOSTO\nProt. n. 5120/2025", "proprio"),
+    ("NOTA INFORMATIVA\nProt. n. 5120/2025", "proprio"),
+    ("Allegati: 2\nProt. n. 5120/2025", "proprio"),
+    ("Oggetto: esposto del sig. Mario Esempio\nProt. n. 5120/2025", "proprio"),
+    ("Oggetto: riscontro alla Vs. nota\nprot. n. 5120 del 02/03/2025", "richiamato"),
+    ("IN RISCONTRO ALLA VS. NOTA\nPROT. N. 5120 DEL 02/03/2025", "richiamato"),
+])
+def test_revisione2_A_riga_sopra_decide_aperto(testo, ruolo):
+    elenco = protocollo.protocolli(_p(testo))
+    assert [(p["numero"], p["anno"], p["ruolo"]) for p in elenco] == [("0005120", 2025, ruolo)]
+
+
+def test_revisione2_B_quattro_cifre_con_n_o_con_data():
+    elenco = protocollo.protocolli(_p("Prot. n. 2031 del 11/04/2025"))
+    assert _breve(elenco) == [("0002031", 2025, False, "2025-04-11", "proprio", "testo", 1)]
+    assert [p["numero"] for p in protocollo.protocolli(_p("Prot. 2031 del 11/04/2025"))] == ["0002031"]
+    assert [p["numero"] for p in protocollo.protocolli(_p("Prot. N° 2031"))] == ["0002031"]
+    assert protocollo.protocolli(_p("Prot. 2025 tel 0332 000222")) == []
+
+
+def test_revisione2_C1_anno_e_due_cifre_non_si_legge():
+    assert protocollo.protocolli(_p("Prot. 2025/12")) == []
+    assert [(p["numero"], p["anno"]) for p in protocollo.protocolli(_p("Prot. 5120/25"))] == [("0005120", 2025)]
+
+
+def test_revisione2_C2_parole_fra_prot_e_numero_solo_da_elenco():
+    assert protocollo.protocolli(_p("Prot. Castelrovo 21100")) == []
+    assert protocollo.protocolli(_p("protocollo di intesa n. 123")) == []
+    elenco = protocollo.protocolli(_p("Prot. ATS rif. 4512/2025"))
+    assert [(p["numero"], p["ruolo"]) for p in elenco] == [("0004512", "richiamato")]
+    for testo in ("Prot. in entrata n. 5120/2025", "Protocollo gen. n. 5120/2025", "Prot. arrivo 5120/2025"):
+        assert [(p["numero"], p["ruolo"]) for p in protocollo.protocolli(_p(testo))] == [("0005120", "proprio")], testo
+
+
+def test_revisione2_C3_ns_rif_non_impedisce_il_proprio():
+    elenco = protocollo.protocolli(_p("Ns. rif. 5120/2025\nProt. n. 5120/2025"))
+    assert [(p["numero"], p["ruolo"]) for p in elenco] == [("0005120", "proprio")]
+    elenco = protocollo.protocolli(_p("Vs. rif. 5120/2025\nProt. n. 5120/2025"))
+    assert [(p["numero"], p["ruolo"]) for p in elenco] == [("0005120", "richiamato")]
+
+
 def test_data_iso():
     assert protocollo.data_iso("09/04/2025") == "2025-04-09"
     assert protocollo.data_iso("9 aprile 2025") == "2025-04-09"

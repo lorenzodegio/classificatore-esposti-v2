@@ -82,7 +82,7 @@ operatori precedono i criteri scritti della direzione: parte del disaccordo è u
 ## Servizio HTTP (21/10/2026; contratto 1.3 dal 30/11/2026)
 
 Servizio `motore` (contratto 1.3 dell'applicazione dal 30/11/2026, motore 2.3.0; 1.2 dal
-21/10/2026, 1.1 prima), solo dati sintetici. Decisioni in `docs/diario.md` (1.3: punti 42–60).
+21/10/2026, 1.1 prima), solo dati sintetici. Decisioni in `docs/diario.md` (1.3: punti 42–67).
 
 ### Contratto 1.3 (30/11/2026)
 
@@ -120,6 +120,8 @@ Tempi in linea con la 1.2: protocolli, verbale e luogo non aggiungono chiamate a
   stessi tipi e protocolli della prova precedente; cache verificata (0,0 s). Secondi: digitale
   26, Word 18, scansione 72, manoscritti 46/44/40, nuovi digitali 16 (riscontro), 16 (verbale:
   una chiamata LLM in meno), 18 (nota).
+- Seconda revisione (solo `cerchio2/protocollo.py`, diario punti 62–67): **108 test superati**
+  senza GPU; nessuna prova con Ollama (non serve per il solo protocollo).
 - `cache.voci` conta anche le voci delle versioni precedenti della configurazione (chiave
   diversa, non più lette): si tolgono solo cancellando il volume.
 
@@ -157,6 +159,9 @@ il PDF digitale contro 24 s; un foglio a mano subito dopo un riavvio di Ollama: 
 insieme in VRAM (`OLLAMA_MAX_LOADED_MODELS=1`, diario n. 28).
 
 ### Impronta della configurazione
+
+**Dopo la seconda revisione (30/11/2026): impronta complessiva `f0e773afb6c64438`** (prima
+`4188a4f7d3ac06ee` in 3a8a226): cambiato solo `cerchio2/protocollo.py` (diario punti 62–67).
 
 **Dopo la revisione (30/11/2026): impronta complessiva `4188a4f7d3ac06ee`** (prima `4814db2a1a8973ee`
 in c4edeb3): cambiati `cerchio2/protocollo.py` (forme e regole dei protocolli),

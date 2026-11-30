@@ -366,3 +366,29 @@ scrive l'applicazione (`docs/contratto_motore.md`); qui le scelte prese da solo.
 61. Una sola prova con Ollama vero dopo le correzioni (tocca il tipo): 9 su 9 conformi agli
     schemi 1.3 dell'applicazione, cache verificata; tempi in `docs/stato.md`. Nuova impronta
     della configurazione `4188a4f7d3ac06ee` (motivo in `docs/stato.md`).
+
+## 30/11/2026 — seconda revisione (3a8a226), solo `cerchio2/protocollo.py`
+
+62. **Riga sopra: decide solo APERTO** (punto A; sostituisce in parte il punto 56). Tolta
+    l'esclusione in blocco delle righe "Oggetto…" e di quelle tutte maiuscole: faceva perdere
+    richiami veri ("Oggetto: riscontro alla Vs. nota" / "prot. n. …", e lo stesso in maiuscolo).
+    La regola stretta APERTO da sola non scatta su "Oggetto: Segnalazione cani", "ESPOSTO",
+    "NOTA INFORMATIVA", "Allegati: 2", "Oggetto: esposto del sig. …" (verificato dal revisore e
+    coperto da test).
+63. **Quattro cifre tipo anno** (punto B; corregge il punto 58): si scartano solo se mancano sia
+    "n."/"N°"/"nr" prima sia una data dopo ("del …" o data del timbro). "Prot. n. 2031 del
+    11/04/2025" torna a essere letto; "Prot. 2025 tel …" resta scartato.
+64. **"Prot. 2025/12"** (C1): primo tipo anno e secondo a due cifre è ambiguo (anno 2025 e
+    numero 12, oppure numero 2025 e anno 2012): lettura prudente, non si legge alcun protocollo.
+65. **Parole fra "prot." e il numero** (C2; chiude anche il rilievo h del punto 60): solo un elenco
+    chiuso (ATS, generale, gen., in entrata, in uscita, entrata, uscita, arrivo, partenza,
+    interno, int., ingresso, ufficiale, informatico), mai un richiamo. "Prot. Castelrovo 21100"
+    e "protocollo di intesa n. 123" non si leggono più; "Prot. ATS rif. 4512/2025" si legge come
+    richiamato (il "rif." dopo le parole ammesse rende richiamato).
+66. **"Ns. rif." e il proprio** (C3, **decisione del coordinatore**): un numero richiamato SOLO
+    con un richiamo "ns./nostro" (il richiamo da cui parte la frase) non impedisce che lo stesso
+    numero diventi il proprio, perché nelle intestazioni "Ns. rif." è spesso il riferimento del
+    documento stesso; poi il richiamato uguale al proprio si toglie. "Vs./vostra" e gli altri
+    richiami restano come al punto 57.
+67. Nessuna prova con Ollama (cambiato solo `protocollo.py`, come indicato dal coordinatore).
+    Nuova impronta della configurazione `f0e773afb6c64438` (solo `cerchio2/protocollo.py`).

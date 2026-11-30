@@ -4,14 +4,16 @@ Deterministico, nessun modello. Si leggono TUTTE le indicazioni di protocollo e
 per ognuna si decide il ruolo con regole sul testo che la precede.
 
 Forme lette (TROVA):
-- "Prot." / "Protocollo" con al più due parole prima del numero ("Prot. ATS n.",
-  "Protocollo generale n."), "n." / "n.ro" / "nr." / "N°" facoltativi; il numero
+- "Prot." / "Protocollo" con al più due parole di un elenco chiuso prima del numero
+  ("Prot. ATS n.", "Protocollo generale n.", "in entrata", "arrivo"…; mai un richiamo;
+  "Prot. ATS rif. …" è un richiamato), "n." / "n.ro" / "nr." / "N°" facoltativi; il numero
   può andare a capo (timbro su due righe: "PROTOCOLLO GENERALE" / "0005120 11/04/2025");
 - "Vs. rif." / "Ns. rif." seguiti dal numero, senza la parola "prot." (sempre richiamati);
 - numero di 3-7 cifre, anche con uno spazio di OCR dopo gli zeri iniziali ("0005 120");
   anno dopo "/" o "-" ("/2025", "-2025") o a due cifre dopo "/" ("/25" → 2025, scritto);
-  forma anno/numero ("2025/0005120"): si scambiano. Quattro cifre che sembrano un anno
-  senza un numero dopo ("Prot. 2025 tel …") non sono un numero di protocollo.
+  forma anno/numero ("2025/0005120"): si scambiano; "2025/12" (anno e due cifre) non si
+  legge. Quattro cifre che sembrano un anno, senza anno dopo, senza "n." prima e senza
+  data dopo ("Prot. 2025 tel …") non sono un numero di protocollo ("Prot. n. 2031 del …" sì).
 
 Ruolo:
 - **richiamato** (protocollo di un altro documento) se subito prima, sulla stessa
@@ -20,14 +22,17 @@ Ruolo:
   "esposto", "precedente", "di cui al", "relativa a" e simili (MARCATORI). Se il
   numero è a inizio riga conta anche la coda della riga precedente, ma solo con un
   richiamo che chiede un numero ("rif.", "riferimento a", "in riscontro/risposta a",
-  "vs./ns. nota/prot.", "a seguito della …", "alla nota") rimasto aperto; non contano
-  le righe "Oggetto: …" né i titoli tutti in maiuscolo ("ESPOSTO", "NOTA INFORMATIVA").
+  "vs./ns. nota/prot.", "a seguito della …", "alla nota") rimasto aperto (APERTO: non
+  scatta su "Oggetto: Segnalazione cani", "ESPOSTO", "NOTA INFORMATIVA"; scatta su
+  "Oggetto: riscontro alla Vs. nota", anche in maiuscolo).
   Il testo considerato parte dalla fine dell'indicazione precedente sulla stessa
   riga, così "Prot. n. A del … - Rif. prot. B" dà A proprio e B richiamato.
 - **proprio** (il protocollo assegnato a questo documento: timbro, intestazione)
   la PRIMA indicazione senza richiamo, nell'ordine delle pagine, con un numero che
   non sia già stato richiamato prima (una copia dell'esposto allegata a un riscontro
-  porta il timbro dell'esposto, già richiamato dal riscontro). Al massimo
+  porta il timbro dell'esposto, già richiamato dal riscontro); un richiamo solo
+  "ns./nostro" non lo impedisce ("Ns. rif." in intestazione è spesso il documento
+  stesso: decisione del coordinatore). Al massimo
   uno. Le altre indicazioni senza richiamo con un numero diverso sono di altri
   documenti e valgono come richiamate; un richiamato uguale al proprio si toglie.
 - **nome del file**: se il testo non ha un proprio e il numero del nome del file
@@ -54,10 +59,17 @@ CIFRE = 7
 MESI = {m: i for i, m in enumerate(["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
                                     "agosto", "settembre", "ottobre", "novembre", "dicembre"], 1)}
 
-_N = r"(?:(?:n\.?\s*ro|nr|num|no|n)\b\.?\s*|n[°º]\s*)?[:.]?\s*"   # "n." "n.ro" "nr." "N°" facoltativi
-_PAROLA = r"(?:[^\S\n]+(?!(?:n|nr|no|num)\b)[^\W\d_]{2,}\.?)"     # "ATS", "generale" fra prot e n.
-PREFISSO_PROT = r"(?<![\w])prot(?:ocollo)?\b\.?" + _PAROLA + r"{0,2}\s*" + _N
-PREFISSO_RIF = r"(?<![\w])(?:vs|ns|vostr[oa]|nostr[oa])\b\.?[^\S\n]*rif(?:erimento)?\b\.?\s*" + _N
+def _n(nome: str) -> str:
+    """"n." "n.ro" "nr." "N°" facoltativi (gruppo `nome` se presenti)."""
+    return rf"(?:(?P<{nome}>(?:n\.?\s*ro|nr|num|no|n)\b\.?\s*|n[°º]\s*))?[:.]?\s*"
+
+
+# Parole ammesse fra "prot." e il numero (al più due): solo un elenco chiuso, mai un richiamo.
+_PAROLA = (r"(?:[^\S\n]+(?:ats|generale|gen|in[^\S\n]+entrata|in[^\S\n]+uscita|entrata|uscita|arrivo|partenza|"
+           r"interno|int|ingresso|ufficiale|informatico)\b\.?)")
+PREFISSO_PROT = (r"(?<![\w])prot(?:ocollo)?\b\.?" + _PAROLA + r"{0,2}"
+                 r"(?P<rif2>[^\S\n]+rif(?:erimento)?\b\.?)?\s*" + _n("n1"))   # "Prot. ATS rif. …": richiamato
+PREFISSO_RIF = r"(?<![\w])(?:vs|ns|vostr[oa]|nostr[oa])\b\.?[^\S\n]*rif(?:erimento)?\b\.?\s*" + _n("n2")
 CORPO = (r"(?P<primo>0\d{0,3}[ ]\d{3}(?!\d)|\d{1,7})"
          r"(?:[^\S\n]*(?P<sep>[/\-])[^\S\n]*(?P<secondo>\d{1,7}))?(?!\d)")
 TROVA = re.compile(r"(?:(?P<rif>" + PREFISSO_RIF + r")|" + PREFISSO_PROT + r")" + CORPO, re.IGNORECASE)
@@ -114,8 +126,12 @@ def numero(cifre: str, anno: str | int | None = None) -> str:
     return f"{n}/{anno}" if anno else n
 
 
-def _numero_e_anno(m: re.Match) -> tuple[str, int | None, int] | None:
-    """(cifre, anno scritto, fine) dalle parti lette; None se non è un numero di protocollo."""
+def _numero_e_anno(m: re.Match) -> tuple[str, int | None, int, bool] | None:
+    """(cifre, anno scritto, fine, sembra un anno) dalle parti lette; None se non è un numero di protocollo.
+
+    "sembra un anno": quattro cifre 19xx/20xx senza anno dopo; chi chiama lo scarta se mancano
+    sia "n."/"N°"/"nr" prima sia una data dopo ("Prot. 2025 tel …").
+    """
     primo = m["primo"].replace(" ", "")
     sep, secondo = m["sep"], m["secondo"]
     if secondo is not None:
@@ -123,6 +139,8 @@ def _numero_e_anno(m: re.Match) -> tuple[str, int | None, int] | None:
             cifre, anno, fine = primo, int(secondo), m.end("secondo")
         elif sep == "/" and ANNO_SIMILE.fullmatch(primo) and len(secondo) >= 3:   # 2025/0005120
             cifre, anno, fine = secondo, int(primo), m.end("secondo")
+        elif sep == "/" and ANNO_SIMILE.fullmatch(primo):
+            return None                                           # "Prot. 2025/12": ambiguo, non si legge
         elif sep == "/" and len(secondo) == 2:                    # 5120/25: anno scritto a due cifre
             aa = int(secondo)
             cifre, anno, fine = primo, (2000 + aa if aa <= 50 else 1900 + aa), m.end("secondo")
@@ -132,9 +150,7 @@ def _numero_e_anno(m: re.Match) -> tuple[str, int | None, int] | None:
         cifre, anno, fine = primo, None, m.end("primo")
     if not 3 <= len(cifre) <= CIFRE:
         return None
-    if anno is None and ANNO_SIMILE.fullmatch(cifre):
-        return None                                               # "Prot. 2025 tel …": è un anno
-    return cifre, anno, fine
+    return cifre, anno, fine, anno is None and bool(ANNO_SIMILE.fullmatch(cifre))
 
 
 def _richiamo(testo: str, inizio_riga: int, da: int, inizio: int) -> int | None:
@@ -148,11 +164,7 @@ def _richiamo(testo: str, inizio_riga: int, da: int, inizio: int) -> int | None:
         return None  # sulla stessa riga c'è già altro testo senza richiamo
     fine_prec = inizio_riga - 1
     coda_da = max(testo.rfind("\n", 0, fine_prec) + 1, fine_prec - CODA_PRECEDENTE)
-    riga_prec = testo[testo.rfind("\n", 0, fine_prec) + 1:fine_prec].strip()
-    lettere = re.sub(r"[^\w]|[\d_]", "", riga_prec)
-    if riga_prec.casefold().startswith("oggetto") or (len(lettere) >= 3 and lettere.isupper()):
-        return None  # oggetto o titolo: non chiede un numero
-    coda = testo[coda_da:fine_prec].rstrip()
+    coda =testo[coda_da:fine_prec].rstrip()
     ultima = coda.split()[-1] if coda.split() else ""
     if ultima.endswith(".") and ultima.rstrip(".").casefold() not in ABBREVIAZIONI:
         return None  # la riga precedente finisce con una frase conclusa
@@ -170,7 +182,7 @@ def _letti(pagine: list[dict]) -> list[dict]:
             letto = _numero_e_anno(m)
             if letto is None:
                 continue
-            cifre, anno, fine = letto
+            cifre, anno, fine, sembra_anno = letto
             data = None
             dopo = DATA_DOPO.match(testo, fine) or DATA_TIMBRO.match(testo, fine)
             if dopo:
@@ -178,14 +190,18 @@ def _letti(pagine: list[dict]) -> list[dict]:
                 data = (_data(d["g"], d["m"], d["a"]) if d.get("g")
                         else _data(d["g2"], str(MESI[d["mese"].lower()]), d["a2"]))
                 fine = dopo.end()
+            if sembra_anno and not data and not (m["n1"] or m["n2"]):
+                continue  # "Prot. 2025 tel …": è un anno, non un numero
             inizio_riga = testo.rfind("\n", 0, m.start()) + 1
             richiamo = _richiamo(testo, inizio_riga, max(inizio_riga, fine_prec), m.start())
-            if richiamo is None and m["rif"]:
-                richiamo = m.start()  # "Vs. rif. 4512/2025": richiamato per forma
+            if richiamo is None and (m["rif"] or m["rif2"]):
+                richiamo = m.start()  # "Vs. rif. 4512/2025", "Prot. ATS rif. …": richiamato per forma
             frase_da = richiamo if richiamo is not None else m.start()
+            # richiamo solo "ns./nostro": nelle intestazioni è spesso il riferimento del documento stesso
+            solo_ns = richiamo is not None and re.match(r"(?:ns\b|nostr)", testo[richiamo:], re.IGNORECASE)
             uscita.append({"cifre": numero(cifre), "anno": anno, "data": data,
-                           "richiamato": richiamo is not None, "frase": tronca(testo[frase_da:fine]),
-                           "pagina": p["n"]})
+                           "richiamato": richiamo is not None, "solo_ns": bool(solo_ns),
+                           "frase": tronca(testo[frase_da:fine]), "pagina": p["n"]})
             fine_prec = fine
     return uscita
 
@@ -199,7 +215,8 @@ def protocolli(pagine: list[dict], nome_file: str = "", data_documento: str | No
     proprio, richiamati_prima = None, set()
     for x in letti:  # il primo senza richiamo il cui numero non è già stato richiamato PRIMA
         if x["richiamato"]:
-            richiamati_prima.add(x["cifre"])
+            if not x["solo_ns"]:  # "Ns. rif./ns. prot." non impedisce il proprio (decisione del coordinatore)
+                richiamati_prima.add(x["cifre"])
         elif x["cifre"] not in richiamati_prima:
             proprio = x
             break
