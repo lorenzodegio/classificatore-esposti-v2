@@ -1,8 +1,14 @@
 """Genera i documenti sintetici digitali dei test del servizio (contenuti inventati).
 
 - digitali/esposto_digitale.pdf: email stampata in PDF (testo nativo), veleno e gatti;
-- digitali/riscontro_word.docx: riscontro ATS in Word, con protocollo nel testo.
+- digitali/riscontro_word.docx: riscontro ATS in Word, con protocollo nel testo;
+- digitali/riscontro_rif.pdf (contratto 1.3): riscontro ATS con protocollo proprio e due
+  richiamati (l'esposto e la nota del Comune);
+- digitali/verbale_sopralluogo.pdf (1.3): verbale di sopralluogo che richiama l'esposto;
+- digitali/nota_senza_anno.pdf (1.3): nota di un Comune con protocollo senza anno (anno
+  dedotto dalla data del documento) che richiama una nota senza anno.
 
+Scrive solo i file che mancano (gli altri restano uguali, byte per byte); `--tutti` li riscrive.
 Uso (servizio `prova`, con la cartella di uscita montata in scrittura):
     docker compose run --rm -v ./tests/dati_sintetici:/uscita prova python tests/genera_sintetici.py /uscita
 Persone, indirizzi, comuni e protocolli sono inventati.
@@ -51,14 +57,67 @@ inviati al laboratorio per le analisi. Il Comune ha disposto la pulizia del cort
 Si resta a disposizione per ogni ulteriore informazione.
 
 Il Dirigente Veterinario""",
+    "riscontro_rif.pdf": """ATS di prova - Servizio Veterinario
+Distretto di Castelrovo
+
+Prot. n. 0101422/2025 del 16/06/2025
+
+Al Comune di Castelrovo
+Ufficio Ambiente - ambiente@comune-castelrovo.example
+
+Oggetto: cani detenuti in via dei Gelsi 3, Castelrovo - riscontro
+Rif. prot. n. 0005120/2025 del 11/04/2025 (esposto) e Vs. nota prot. n. 2231 del 14/04/2025
+
+In riscontro all'esposto in oggetto, si comunica che il Servizio Veterinario ha fatto un
+sopralluogo in via dei Gelsi 3 a Castelrovo il 22 aprile 2025. Nel cortile erano presenti
+quattro cani di taglia media, con acqua e cibo a disposizione e una cuccia riparata.
+Al detentore è stato chiesto di pulire il recinto ogni giorno; il Servizio tornerà sul
+posto entro trenta giorni per una verifica.
+
+Si resta a disposizione per ogni ulteriore informazione.
+
+Il Dirigente Veterinario""",
+    "verbale_sopralluogo.pdf": """Polizia Locale di Castelrovo - Servizio Veterinario ATS di prova
+VERBALE DI SOPRALLUOGO
+n. 18/2025
+
+Il giorno 22 aprile 2025 alle ore 10:30 i sottoscritti, agente di Polizia Locale Marco Esempio
+e veterinario ATS Paola Prova, si sono recati in via dei Gelsi 3, Castelrovo,
+a seguito della segnalazione prot. n. 0005120/2025 del 11/04/2025.
+
+Nel cortile dell'abitazione si è constatata la presenza di quattro cani di taglia media.
+Gli animali hanno acqua e cibo a disposizione e una cuccia riparata; il recinto non è pulito.
+Al detentore è stata consegnata la prescrizione di pulire il recinto ogni giorno.
+
+Letto, confermato e sottoscritto.
+L'agente di Polizia Locale          Il veterinario ATS""",
+    "nota_senza_anno.pdf": """Comune di Pievalta
+Ufficio Polizia Locale
+Pievalta, 3 giugno 2025
+Prot. n. 7781
+
+Spett.le ATS di prova - Servizio Veterinario
+veterinario@ats.example
+
+Oggetto: colonia felina in via del Mulino 12, Pievalta
+
+In risposta alla Vs. nota prot. 552, si comunica che nella colonia felina di via del Mulino 12
+a Pievalta i gatti sono ora circa venti, alcuni con evidenti problemi agli occhi.
+Si chiede un sopralluogo del Servizio Veterinario per valutare lo stato di salute degli animali.
+
+Il Comandante della Polizia Locale""",
 }
 
 
 def main() -> None:
     uscita = Path(sys.argv[1]) / "digitali"
+    tutti = "--tutti" in sys.argv[2:]
     uscita.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         for nome, testo in TESTI.items():
+            if (uscita / nome).exists() and not tutti:
+                print(f"già presente {uscita / nome}")
+                continue
             sorgente = Path(tmp) / (Path(nome).stem + ".txt")
             sorgente.write_text(testo, encoding="utf-8")
             formato = Path(nome).suffix.lstrip(".")

@@ -5,10 +5,13 @@ Uso (servizio `motore` e Ollama accesi; UNA prova alla volta sulla GPU):
     docker compose run --rm prova python tests/prova_motore_vero.py [--url http://motore:8080] [file ...]
 
 Invia i documenti sintetici uno alla volta (come l'applicazione), segue lo stato,
-verifica ogni risposta contro gli schemi del contratto 1.2, conferma con DELETE e
+verifica ogni risposta contro gli schemi del contratto 1.3, conferma con DELETE e
 misura il tempo per documento. Stampa un riepilogo per documento (i contenuti sono
-inventati) e una tabella dei tempi per tipo. Esce con codice 1 se una risposta non
-è conforme o un lavoro non si completa.
+inventati) e una tabella dei tempi per tipo. Alla fine rimanda il primo documento
+con un altro id: deve tornare dalla cache (`da_cache: true`) e senza tempi di
+analisi (se il motore ha già in cache un documento, anche il primo invio torna
+dalla cache: la tabella lo indica). Esce con codice 1 se una risposta non è
+conforme, un lavoro non si completa o la cache non risponde.
 """
 import argparse
 import hashlib
@@ -33,6 +36,9 @@ DOCUMENTI = [  # (file, nome dichiarato, tipo MIME, tipo per la misura dei tempi
     ("scansioni/mano_1.pdf", "mano_1.pdf", "application/pdf", "manoscritto"),
     ("scansioni/mano_2.pdf", "12 Esposto 54400.20-07-2025.pdf", "application/pdf", "manoscritto"),
     ("scansioni/mano_3.pdf", "esposto.pdf", "application/pdf", "manoscritto"),
+    ("digitali/riscontro_rif.pdf", "riscontro_rif.pdf", "application/pdf", "digitale"),
+    ("digitali/verbale_sopralluogo.pdf", "verbale_sopralluogo.pdf", "application/pdf", "digitale"),
+    ("digitali/nota_senza_anno.pdf", "nota_senza_anno.pdf", "application/pdf", "digitale"),
 ]
 OLLAMA = "http://ollama:11434"
 
@@ -46,11 +52,12 @@ def modelli_caricati() -> str:
         return f"non leggibile ({type(e).__name__})"
 
 
-def analizza(c: httpx.Client, relativo: str, nome: str, mime: str) -> tuple[dict, float, list]:
+def analizza(c: httpx.Client, relativo: str, nome: str, mime: str, documento_id: str | None = None
+             ) -> tuple[dict, float, list]:
     contenuto = (SINTETICI / relativo).read_bytes()
     id_lavoro = str(uuid.uuid4())
-    meta = {"versione_contratto": "1.2", "id_lavoro": id_lavoro,
-            "documento": {"id": f"doc-{Path(relativo).stem}", "nome_file": nome, "tipo_mime": mime,
+    meta = {"versione_contratto": "1.3", "id_lavoro": id_lavoro,
+            "documento": {"id": documento_id or f"doc-{Path(relativo).stem}", "nome_file": nome, "tipo_mime": mime,
                           "sha256": hashlib.sha256(contenuto).hexdigest()}}
     inizio = time.monotonic()
     while True:
@@ -75,7 +82,8 @@ def analizza(c: httpx.Client, relativo: str, nome: str, mime: str) -> tuple[dict
 
 def riepilogo(r: dict) -> dict:
     sch = r["scheda"]
-    return {"tipo": r["tipo_documento"], "protocollo": r["protocollo"],
+    return {"da_cache": r["da_cache"], "tipo": r["tipo_documento"], "protocollo": r["protocollo"],
+            "protocolli": r["protocolli"], "luogo": sch.get("luogo"),
             "acquisizione": [p["acquisizione"] for p in r["pagine"]],
             "incerte": [p["numero"] for p in r["pagine"] if p["lettura_incerta"]],
             "data_doc": sch["data_doc"], "comune": sch["comune"],
@@ -107,13 +115,22 @@ def main() -> int:
         print("modelli in memoria:", modelli_caricati())
         if s["stato"] == "completato":
             print(json.dumps(riepilogo(s["risultato"]), ensure_ascii=False, indent=1))
-            tempi.append((tipo, relativo, len(s["risultato"]["pagine"]), secondi))
+            tempi.append((tipo, relativo, len(s["risultato"]["pagine"]), secondi, s["risultato"]["da_cache"]))
         else:
             print("errore:", s["errore"])
             falliti += 1
-    print("\n| Tipo | Documento | Pagine | Secondi |\n|---|---|---|---|")
-    for tipo, relativo, pagine, secondi in tempi:
-        print(f"| {tipo} | {relativo} | {pagine} | {secondi:.0f} |")
+    if scelti:  # cache: lo stesso documento con un altro id torna dalla cache
+        relativo, nome, mime, tipo = scelti[0]
+        s, secondi, _ = analizza(c, relativo, nome, mime, documento_id="doc-ripetuto")
+        r = s.get("risultato") or {}
+        ok = s["stato"] == "completato" and r.get("da_cache") is True and r["documento"]["id"] == "doc-ripetuto"
+        print(f"\n## cache: {relativo} rimandato con un altro id: da_cache={r.get('da_cache')} in {secondi:.1f} s "
+              f"-> {'ok' if ok else 'NON OK'}")
+        print("salute:", json.dumps(c.get("/v1/salute").json().get("cache"), ensure_ascii=False))
+        falliti += not ok
+    print("\n| Tipo | Documento | Pagine | Secondi | Dalla cache |\n|---|---|---|---|---|")
+    for tipo, relativo, pagine, secondi, da_cache in tempi:
+        print(f"| {tipo} | {relativo} | {pagine} | {secondi:.0f} | {'sì' if da_cache else 'no'} |")
     print(f"\nconformi e completati: {len(tempi)} su {len(scelti)}")
     return 1 if falliti else 0
 

@@ -227,3 +227,81 @@ invariati. Nessuna esecuzione su dati reali.
     dal vocabolario e chiude con "esito: pulito" o "da verificare". `--dettaglio` copre anche i nomi
     dei documenti. Una seconda verifica di Lorenzo ha aggiunto all'elenco un'altra parola comune
     (coincidenza con il nome di un documento); file di dettaglio cancellato. Esito: pulito.
+
+## 30/11/2026 — contratto 1.3 (motore 2.3.0)
+
+Specifica concordata dal coordinatore con l'agente dell'applicazione: `protocolli` con ruolo,
+`verbale_sopralluogo`, `scheda.luogo`, cache e `da_cache`. Il testo definitivo del contratto lo
+scrive l'applicazione (`docs/contratto_motore.md`); qui le scelte prese da solo.
+
+42. **Protocolli con regole, senza LLM** (`cerchio2/protocollo.py`). Si leggono tutte le
+    indicazioni "Prot./Protocollo [n./N°] <3-7 cifre>[/AAAA]" (stessa espressione di prima). Ruolo
+    dal testo che precede il numero: richiamato se entro 150 caratteri sulla stessa riga c'è un
+    richiamo (rif., riferimento, riscontro, risposta, vs./vostra, ns./nostra, nota, a seguito,
+    segnalazione, esposto, precedente, richiamata, citata, di cui al, relativa, allegato); se il
+    numero è a inizio riga conta anche la coda della riga precedente quando il richiamo vi resta
+    aperto (al più 4 parole dopo, nessuna frase conclusa). Il testo considerato parte dalla fine
+    dell'indicazione precedente sulla stessa riga. Proprio = la prima indicazione senza richiamo
+    nell'ordine delle pagine; le successive senza richiamo con lo stesso numero sono il timbro
+    ripetuto (scartate), con un numero diverso sono richiamate (per esempio il protocollo del
+    Comune dentro un'email inoltrata). Scelta prudente: un documento ha al più un proprio, e un
+    numero "nudo" in più è più probabilmente di un altro documento.
+43. **Anno dedotto**: anno scritto accanto al numero o nella data che segue ("del 11/04/2025") →
+    `anno_dedotto: false`; altrimenti l'anno del proprio (timbro) o, senza, l'anno di
+    `scheda.data_doc` (la data del documento letta dalla scheda) → `true`. Dal nome del file anno
+    e data restano null (come da specifica). Il campo storico `protocollo` ha "/AAAA" solo con
+    anno non dedotto, come nella 1.2. Frase dei richiamati: dal richiamo al numero (e alla data),
+    per esempio "Rif. prot. n. … del …"; per un richiamo sulla riga precedente la frase comprende
+    quella coda (a capo resi come spazi, come per tutte le frasi).
+44. **Cache: ricalcolo dei protocolli**. Il nome del file non è nell'impronta del documento ma
+    serve al proprio di ripiego: su un risultato preso dalla cache `protocolli` e `protocollo` si
+    ricalcolano (deterministici, senza modelli) dal testo salvato, da `scheda.data_doc` e dal
+    nome del file della richiesta attuale (`contratto_v1.ricalcola_protocolli`).
+45. **`verbale_sopralluogo` con una regola sulle prime righe**, senza domande in più all'LLM:
+    una riga che comincia con "Verbale [n. …] di sopralluogo / accertamento / ispezione /
+    controllo" (o "Verbale ispettivo") fra le prime 15 righe non vuote della prima pagina con
+    testo. Motivo: "Il titolo del documento indica un verbale di … («riga», pagina N)". La regola
+    viene prima di tutte le altre, anche dei riscontri ATS. Scelta: deterministica, niente tempo
+    GPU in più, nessun cambiamento della scheda congelata; il limite (un verbale senza titolo in
+    testa non si riconosce) è in `docs/consegna.md`.
+46. **`scheda.luogo`**: dal campo `luogo` che la scheda già produceva, con la giustificazione,
+    ancorato come comune e data (`_voce`): frase letterale ritrovata nel testo e pagina; null se
+    vuoto. Prima non si inviava (elenco "non inviati" in `docs/consegna.md`).
+47. **Cache** (`servizio/cache.py`): un file JSON per voce (solo il risultato, mai il
+    documento), scritto in modo atomico, permessi 600, nel volume Docker nominato `sire_cache`
+    montato in `/cache` solo nel servizio `motore` (il resto del container resta in sola
+    lettura; `Dockerfile` crea `/cache` di proprietà dell'utente 1000). Mai in `/home/lorenzo/
+    sire_lavoro`. Se la cartella non è scrivibile la cache si spegne e il servizio funziona lo
+    stesso. Il lavoro dalla cache passa per in_coda/in_corso e si conclude subito; il DELETE non
+    tocca la cache; `GET /v1/salute` riporta `cache.voci`. Si svuota cancellando il volume.
+48. **Chiave della cache con l'impronta della configurazione**: sha256 di "<sha256 del
+    documento>|<versione_motore>|<impronta>", dove l'impronta è calcolata sugli stessi file di
+    `strumenti/impronta_config.py` senza `docker-compose.yml` (dispiegamento, non analisi; e non
+    è montato nel servizio). Motivo: un cambiamento di prompt, regole, criteri o modelli senza
+    cambio di `versione_motore` non deve restituire risultati vecchi; costa solo qualche
+    rianalisi in più. Per questo nel servizio `motore` si monta in sola lettura anche
+    `strumenti/impronta_config.py` (solo l'elenco dei file).
+49. **Schemi** `tests/contratto/` aggiornati dal motore al 1.3 nella forma di pydantic, prima
+    che l'applicazione pubblicasse i suoi: `ProtocolloCitato` (numero `^[0-9]{7}$`, `ruolo` e
+    `fonte` come enum), `protocolli` e `da_cache` obbligatori, `scheda.luogo` facoltativo.
+    `tests/verifica_contratto.py` controlla anche: al più un proprio e per primo, niente doppioni,
+    `protocollo` pari al proprio, anno dedotto solo con un anno. Confronto con gli schemi
+    dell'applicazione: vedi il punto 51.
+50. **Sintetici nuovi** (`tests/genera_sintetici.py`, solo i file mancanti; gli esistenti
+    restano uguali byte per byte): `digitali/riscontro_rif.pdf` (proprio e due richiamati),
+    `digitali/verbale_sopralluogo.pdf` (verbale che richiama l'esposto),
+    `digitali/nota_senza_anno.pdf` (protocollo senza anno, anno dedotto). Comuni, persone e
+    numeri inventati (Borgoverde, Castelrovo, Pievalta; example.com). `versione_motore` 2.3.0.
+51. **Confronto con il modello dell'applicazione** (`backend/motore/contratto/modelli.py` 1.3,
+    letto il 30/11/2026; i suoi `schema_*.json` erano ancora quelli della 1.2). Stessi campi e
+    tipi. Differenze, tutte nel senso che il motore è più stretto: nell'applicazione `protocolli`
+    e `da_cache` sono facoltativi nello schema e resi obbligatori per i risultati 1.3 da un
+    validatore (per accettare ancora i risultati 1.2); `anno_dedotto` e `fonte` hanno un valore
+    predefinito (qui obbligatori); `anno` è limitato a 1900–2999 (qui solo intero). Ogni
+    risultato del motore è valido anche per il modello dell'applicazione. Quando l'applicazione
+    pubblica i suoi schemi 1.3 vanno ricopiati qui (le regole in più restano in
+    `tests/verifica_contratto.py`).
+52. Una sola prova con Ollama vero sui sintetici (unico autorizzato alla GPU per questo lavoro):
+    9 su 9 conformi, cache verificata; tempi in `docs/stato.md`. Nuova impronta della
+    configurazione `4814db2a1a8973ee` (motivo in `docs/stato.md`). `CLAUDE.md`: solo la riga di
+    stato "1.2" → "1.3", fini riga CRLF mantenute.

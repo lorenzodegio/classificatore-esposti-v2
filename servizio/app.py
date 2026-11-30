@@ -1,6 +1,6 @@
-"""Servizio HTTP del motore, contratto 1.2 (`docs/contratto_motore.md` dell'applicazione).
+"""Servizio HTTP del motore, contratto 1.3 (`docs/contratto_motore.md` dell'applicazione).
 
-    GET    /v1/salute               stato, versioni, occupato, digest dei modelli
+    GET    /v1/salute               stato, versioni, occupato, digest dei modelli, voci della cache
     POST   /v1/analisi              multipart `documento` + `metadati` → 202 {id_lavoro, stato}
     GET    /v1/analisi/{id_lavoro}  in_coda / in_corso (+ avanzamento) / completato (+ risultato) / errore
     DELETE /v1/analisi/{id_lavoro}  l'applicazione ha salvato: si cancella tutto ciò che resta
@@ -10,6 +10,12 @@ id_lavoro; 422 impronta_non_coincide se lo sha256 non coincide. Il documento sta
 in una cartella dal nome neutro sul tmpfs e si cancella a fine analisi; il
 risultato (che contiene il testo) resta in memoria fino al DELETE, al massimo
 `conserva_risultato_s`. Log: solo identificativi, tempi e codici.
+
+Cache (contratto 1.3, `servizio/cache.py`): se la cache ha già il risultato per la
+stessa impronta, versione del motore e configurazione, il lavoro passa comunque per
+in_coda / in_corso ma si conclude subito con quel risultato, `documento.id` della
+richiesta attuale, protocolli ricalcolati con il nome del file attuale e
+`da_cache: true`; nessun modello viene chiamato. Il DELETE non tocca la cache.
 
 Avvio: uvicorn --factory servizio.app:crea_app_servizio --host 0.0.0.0 --port 8080
 """
@@ -28,11 +34,12 @@ from typing import Callable
 from fastapi import FastAPI, File, Form, Response, UploadFile
 from fastapi.responses import JSONResponse
 
+from servizio.cache import Cache, impronta_configurazione
 from servizio.errori import ErroreContratto, LavoroAnnullato
 from servizio.formati import riconosci
 from servizio.lavoro import Lavoro
 
-from cerchio2.contratto_v1 import VERSIONE_CONTRATTO  # unica fonte della versione
+from cerchio2.contratto_v1 import VERSIONE_CONTRATTO, ricalcola_protocolli  # unica fonte della versione
 FILE_IMPOSTAZIONI = Path(__file__).resolve().parents[1] / "config" / "servizio.toml"
 ID_VALIDO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -70,8 +77,12 @@ def crea_app(analizzatore: Callable | None = None, impostazioni: dict | None = N
     radice = Path(lav["cartella_temporanea"])
     limite = int(lav["dimensione_max_mb"]) * 1024 * 1024
     stato = Stato()
-    app = FastAPI(title="Motore S.I.R.E. (contratto 1.2)", docs_url=None, redoc_url=None, openapi_url=None)
+    c = imp.get("cache") or {}
+    cache = Cache(c.get("cartella") if c.get("attiva") else None, imp["versione_motore"],
+                  c.get("impronta") or impronta_configurazione())
+    app = FastAPI(title="Motore S.I.R.E. (contratto 1.3)", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.motore = stato
+    app.state.cache = cache
 
     def pulisci_scaduti() -> None:
         limite_s = time.monotonic() - lav["conserva_risultato_s"]
@@ -85,10 +96,18 @@ def crea_app(analizzatore: Callable | None = None, impostazioni: dict | None = N
         inizio = time.monotonic()
         log.info("lavoro=%s evento=avviato", id_lavoro)
         try:
-            risultato = analizzatore(lavoro)
+            salvato = cache.leggi(lavoro.sha256)
+            if salvato is not None:
+                risultato = ricalcola_protocolli(salvato, lavoro.nome_file)
+                risultato = {**risultato, "documento": {"id": lavoro.documento_id, "sha256": lavoro.sha256},
+                             "da_cache": True}
+            else:
+                risultato = analizzatore(lavoro)
+                cache.scrivi(lavoro.sha256, {**risultato, "da_cache": False})
             esito = {"id_lavoro": id_lavoro, "stato": "completato", "risultato": risultato}
-            log.info("lavoro=%s evento=completato secondi=%.1f conteggi=%s tempi=%s", id_lavoro,
-                     time.monotonic() - inizio, json.dumps(lavoro.conteggi), json.dumps(lavoro.tempi))
+            log.info("lavoro=%s evento=completato da_cache=%d secondi=%.1f conteggi=%s tempi=%s", id_lavoro,
+                     salvato is not None, time.monotonic() - inizio, json.dumps(lavoro.conteggi),
+                     json.dumps(lavoro.tempi))
         except LavoroAnnullato:
             esito = None
             log.info("lavoro=%s evento=annullato secondi=%.1f", id_lavoro, time.monotonic() - inizio)
@@ -112,6 +131,8 @@ def crea_app(analizzatore: Callable | None = None, impostazioni: dict | None = N
     def salute() -> dict:
         corpo = {"stato": "pronto", "versione_motore": imp["versione_motore"],
                  "versione_contratto": VERSIONE_CONTRATTO, "occupato": stato.occupato()}
+        if cache.attiva:
+            corpo["cache"] = {"voci": cache.voci()}
         modelli = getattr(analizzatore, "modelli", None)
         if modelli is None:
             return corpo

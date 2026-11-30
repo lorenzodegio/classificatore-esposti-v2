@@ -1,15 +1,20 @@
-"""Adattatore: dalle uscite della catena al risultato del contratto 1.2.
+"""Adattatore: dalle uscite della catena al risultato del contratto 1.3.
 
 Traduce soltanto (nomi, vocabolari, formati, frasi ancorate alle pagine): non
 cambia estrazione, scheda né decisione. Il contratto sta nel repository
 dell'applicazione (`docs/contratto_motore.md`, schemi in
 `backend/motore/contratto/`); qui se ne usa una copia degli schemi per i test
 (`tests/contratto/`).
+
+Dal 1.3: `protocolli` (tutti, con ruolo proprio/richiamato; `cerchio2/protocollo.py`),
+`protocollo` storico pari al proprio, `scheda.luogo` e `da_cache` (false qui; il
+servizio lo mette a true quando restituisce un risultato dalla cache).
 """
 from cerchio1.ancora import ancora, tronca
+from cerchio2 import protocollo as modulo_protocollo
 from cerchio2.protocollo import data_iso
 
-VERSIONE_CONTRATTO = "1.2"
+VERSIONE_CONTRATTO = "1.3"
 
 ACQUISIZIONE = {"digitale": "testo_nativo", "vlm": "ocr", "vuota": "nessuna"}
 SEGNALI = {"troncato": "la trascrizione si è interrotta",
@@ -58,7 +63,8 @@ def scheda(sch: dict, frasi: dict, doc: dict) -> dict:
     g = sch.get("giustificazioni") or {}
     pag = doc["pagine"]
     uscita = {"data_doc": _voce(data_iso(sch.get("data_doc", "")), g.get("data_doc") or sch.get("data_doc"), pag),
-              "comune": _voce((sch.get("comune") or "").strip(), g.get("comune"), pag)}
+              "comune": _voce((sch.get("comune") or "").strip(), g.get("comune"), pag),
+              "luogo": _voce((sch.get("luogo") or "").strip(), g.get("luogo"), pag)}
     for campo, altro in CAMPI_MULTIPLI.items():
         uscita[campo] = [{"valore": v["valore"], "frase": tronca(v["frase"]), "pagina": v["pagina"]}
                          for v in frasi.get(campo, [])]
@@ -78,18 +84,39 @@ def proposta(dec: dict, doc: dict) -> dict:
                                              for p in doc["pagine"] if p.get("lettura_incerta")]}
 
 
+def protocolli(pag: list[dict], nome_file: str, sch_uscita: dict) -> list[dict]:
+    """Protocolli del contratto da pagine {"n", "testo"}; l'anno dedotto usa la data del documento della scheda."""
+    data_doc = (sch_uscita.get("data_doc") or {}).get("valore")
+    return modulo_protocollo.protocolli(pag, nome_file, data_doc)
+
+
+def ricalcola_protocolli(r: dict, nome_file: str) -> dict:
+    """Su un risultato già fatto (cache): protocolli e protocollo dal testo salvato e dal nome del file ATTUALE.
+
+    Il nome del file non fa parte dell'impronta: lo stesso documento può arrivare con un altro nome.
+    Deterministico e senza modelli.
+    """
+    pag = [{"n": p["numero"], "testo": p["testo"]} for p in r["pagine"]]
+    elenco = protocolli(pag, nome_file, r["scheda"])
+    return {**r, "protocolli": elenco, "protocollo": modulo_protocollo.storico(elenco)}
+
+
 def risultato(*, doc: dict, documento_id: str, sha256: str, sch: dict, dec: dict, frasi: dict, temi: list[dict],
-              tipo: dict, prot: dict | None, versione_motore: str) -> dict:
+              tipo: dict, nome_file: str, versione_motore: str) -> dict:
     p = pagine(doc)
+    s = scheda(sch, frasi, doc)
+    elenco = protocolli(doc["pagine"], nome_file, s)
     return {
         "versione_contratto": VERSIONE_CONTRATTO,
         "versione_motore": versione_motore,
         "documento": {"id": documento_id, "sha256": sha256},
+        "da_cache": False,
         "tipo_documento": {"valore": tipo["valore"], "motivo": tipo["motivo"]},
-        "protocollo": prot,
+        "protocollo": modulo_protocollo.storico(elenco),
+        "protocolli": elenco,
         "pagine": p,
         "lettura_incerta": any(x["lettura_incerta"] for x in p),
-        "scheda": scheda(sch, frasi, doc),
+        "scheda": s,
         "proposta": proposta(dec, doc),
         "temi": [{"valore": t["valore"], "motivo": t["motivo"], "frase": tronca(t["frase"]), "pagina": t["pagina"]}
                  for t in temi],

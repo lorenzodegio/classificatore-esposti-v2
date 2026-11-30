@@ -188,8 +188,86 @@
       "title": "Protocollo",
       "type": "object"
     },
+    "ProtocolloCitato": {
+      "properties": {
+        "anno": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Anno"
+        },
+        "anno_dedotto": {
+          "title": "Anno Dedotto",
+          "type": "boolean"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data"
+        },
+        "fonte": {
+          "enum": [
+            "testo",
+            "nome_file"
+          ],
+          "title": "Fonte",
+          "type": "string"
+        },
+        "frase": {
+          "maxLength": 300,
+          "title": "Frase",
+          "type": "string"
+        },
+        "numero": {
+          "pattern": "^[0-9]{7}$",
+          "title": "Numero",
+          "type": "string"
+        },
+        "pagina": {
+          "minimum": 1,
+          "title": "Pagina",
+          "type": "integer"
+        },
+        "ruolo": {
+          "enum": [
+            "proprio",
+            "richiamato"
+          ],
+          "title": "Ruolo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "numero",
+        "anno",
+        "anno_dedotto",
+        "ruolo",
+        "fonte",
+        "frase",
+        "pagina"
+      ],
+      "title": "ProtocolloCitato",
+      "type": "object"
+    },
     "Risultato": {
       "properties": {
+        "da_cache": {
+          "title": "Da Cache",
+          "type": "boolean"
+        },
         "documento": {
           "$ref": "#/$defs/DocumentoRef"
         },
@@ -206,6 +284,13 @@
         },
         "proposta": {
           "$ref": "#/$defs/Proposta"
+        },
+        "protocolli": {
+          "items": {
+            "$ref": "#/$defs/ProtocolloCitato"
+          },
+          "title": "Protocolli",
+          "type": "array"
         },
         "protocollo": {
           "anyOf": [
@@ -245,7 +330,9 @@
         "versione_contratto",
         "versione_motore",
         "documento",
+        "da_cache",
         "tipo_documento",
+        "protocolli",
         "pagine",
         "lettura_incerta",
         "scheda",
@@ -314,6 +401,17 @@
           ],
           "default": null,
           "title": "Elementi Altro"
+        },
+        "luogo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Voce"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "problematica": {
           "items": {

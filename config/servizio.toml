@@ -1,6 +1,6 @@
-# Servizio HTTP del motore (contratto 1.2 con l'applicazione). Nessun valore sparso nel codice.
+# Servizio HTTP del motore (contratto 1.3 con l'applicazione). Nessun valore sparso nel codice.
 
-versione_motore = "2.2.0"
+versione_motore = "2.3.0"
 
 [lavoro]
 # Cartella dei documenti ricevuti: nel container è un tmpfs (memoria, non disco).
@@ -21,3 +21,13 @@ cache_s = 30
 pdf = [".pdf"]
 word = [".docx", ".doc", ".rtf"]
 immagini = [".png", ".jpg", ".jpeg", ".tif", ".tiff"]
+
+[cache]
+# Risultati già calcolati (contratto 1.3, `da_cache`): stessa impronta del documento, stessa
+# versione_motore, stessa impronta della configurazione -> nessuna nuova analisi.
+# Nel servizio `motore` la cartella è il volume Docker dedicato `sire_cache` (solo risultati, mai
+# documenti; mai nelle cartelle di lavoro dei dati reali). Se la cartella non è scrivibile la
+# cache resta spenta. Si svuota cancellando il volume: docker volume rm sire_cache
+# (a servizio `motore` fermo).
+attiva = true
+cartella = "/cache"

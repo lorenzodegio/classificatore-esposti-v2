@@ -1,4 +1,4 @@
-"""Tipo di documento nel vocabolario del contratto 1.2, con un motivo per l'operatore.
+"""Tipo di documento nel vocabolario del contratto 1.3, con un motivo per l'operatore.
 
 La scheda (cerchio1/scheda.py, invariata) distingue esposto, riscontro ATS,
 lettera avvocato, richiesta ente, altro. Il contratto ha in più
@@ -6,7 +6,19 @@ lettera avvocato, richiesta ente, altro. Il contratto ha in più
 testo (con la frase che le giustifica) e scrive il motivo; le regole qui sotto
 decidono il codice. Riscontri ATS e lettere di avvocato restano come li ha
 classificati la scheda.
+
+Contratto 1.3: `verbale_sopralluogo` (verbale di sopralluogo, accertamento,
+ispezione o controllo, di qualunque ente) si decide con una regola sulle prime
+righe del documento, senza domande in più all'LLM: una riga che COMINCIA con
+"Verbale di sopralluogo / accertamento / ispezione / controllo" (anche "Verbale
+n. … di …", "Verbale ispettivo") fra le prime righe non vuote della prima pagina
+con testo. La riga deve iniziare con "Verbale": "Oggetto: trasmissione verbale di
+sopralluogo" in una lettera non basta. La regola viene prima di tutte le altre
+(anche dei riscontri ATS: un verbale redatto da ATS è un verbale); il motivo cita
+la riga e la pagina.
 """
+import re
+
 from cerchio1.ancora import ancora, tronca
 from cerchio1.llm import chiedi_json
 from cerchio1.scheda import testo_per_llm
@@ -14,7 +26,12 @@ from cerchio1.scheda import testo_per_llm
 DA_SCHEDA = {"esposto": "esposto", "riscontro ATS": "riscontro_ats", "lettera avvocato": "lettera_avvocato",
              "richiesta ente": "richiesta_ente", "altro": "altro"}
 CODICI = ["esposto", "inoltro_per_competenza", "richiesta_ente", "riscontro_ats", "lettera_avvocato",
-          "integrazione", "altro"]
+          "integrazione", "verbale_sopralluogo", "altro"]
+RIGHE_TITOLO = 15   # righe non vuote della prima pagina con testo in cui si cerca il titolo del verbale
+VERBALE = re.compile(
+    r"^[^\w]*verbale\b(?:\s+(?:n(?:r|um)?\.?|n°|nº)\s*[\w/.\-]+)?\s+(?:di\s+|d['’]\s*)?"
+    r"(?:avvenuto\s+|congiunto\s+)?(?P<tipo>sopralluog\w*|accertament\w*|ispezion\w*|ispettiv\w*|controll\w*)",
+    re.IGNORECASE)
 NON_RIDEFINIBILI = {"riscontro_ats", "lettera_avvocato"}
 
 SISTEMA = """Sei un assistente del Servizio Veterinario di ATS Insubria. Ricevi il testo \
@@ -39,8 +56,27 @@ def schema() -> dict:
             "required": ["inoltro", "integrazione", "frase", "motivo"]}
 
 
+def verbale(pagine: list[dict]) -> dict | None:
+    """{"valore": "verbale_sopralluogo", "motivo"} se il titolo del documento è un verbale; altrimenti None."""
+    for p in pagine:
+        righe = [r.strip() for r in (p.get("testo") or "").splitlines() if r.strip()]
+        if not righe:
+            continue
+        for riga in righe[:RIGHE_TITOLO]:
+            m = VERBALE.match(riga)
+            if m:
+                return {"valore": "verbale_sopralluogo",
+                        "motivo": f"Il titolo del documento indica un verbale di {m['tipo'].lower()} "
+                                  f"(«{tronca(riga)}», pagina {p['n']})."}
+        return None  # solo la prima pagina con testo
+    return None
+
+
 def decidi(da_scheda: str, risposta: dict, pagine: list[dict]) -> dict:
-    """Regole: riscontri e lettere di avvocato restano; poi inoltro, poi integrazione, poi la scheda."""
+    """Regole: prima il verbale (titolo); riscontri e lettere di avvocato restano; poi inoltro, integrazione, scheda."""
+    v = verbale(pagine)
+    if v:
+        return v
     codice = DA_SCHEDA.get(da_scheda, "altro")
     motivo = (risposta.get("motivo") or "").strip()
     if codice not in NON_RIDEFINIBILI:

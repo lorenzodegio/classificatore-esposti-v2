@@ -29,4 +29,7 @@ RUN pip install \
         jsonschema==4.23.0
 
 WORKDIR /app
+# Punto di montaggio della cache dei risultati del servizio `motore` (volume `sire_cache`,
+# contratto 1.3): un volume nuovo eredita proprietario e permessi da qui.
+RUN mkdir -p /cache && chown 1000:1000 /cache && chmod 700 /cache
 USER 1000:1000

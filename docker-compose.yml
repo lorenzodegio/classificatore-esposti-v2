@@ -29,12 +29,13 @@ services:
     networks: [sire_interna]
     depends_on: [ollama]
 
-  # Servizio HTTP del motore (contratto 1.2). L'applicazione lo raggiunge come
+  # Servizio HTTP del motore (contratto 1.3). L'applicazione lo raggiunge come
   # http://motore:8080 sulla rete esposti_interna. Nessuna porta sull'host, nessun
   # internet (entrambe le reti sono interne), NESSUNA cartella di documenti o di
   # lavoro montata: i file arrivano solo dalla richiesta e stanno nel tmpfs /lavoro.
   # Si monta solo il codice che serve, in sola lettura; file system del container
-  # in sola lettura.
+  # in sola lettura. Unica parte scrivibile oltre ai tmpfs: il volume dedicato
+  # `sire_cache` in /cache (solo risultati, mai documenti; contratto 1.3, `da_cache`).
   motore:
     build: .
     image: sire-app:dev
@@ -49,6 +50,9 @@ services:
       - ./nucleo:/app/nucleo:ro
       - ./config:/app/config:ro
       - ./servizio:/app/servizio:ro
+      # elenco dei file dell'impronta della configurazione, chiave della cache
+      - ./strumenti/impronta_config.py:/app/strumenti/impronta_config.py:ro
+      - sire_cache:/cache
     read_only: true
     tmpfs:
       - /lavoro:size=1g,mode=1777
@@ -110,3 +114,9 @@ networks:
   # Rete condivisa con l'applicazione, creata dal coordinatore (interna, senza internet).
   esposti_interna:
     external: true
+
+volumes:
+  # Cache dei risultati del servizio `motore` (servizio/cache.py): nome fisso, montata solo lì.
+  # Si svuota per intero con `docker volume rm sire_cache` a servizio fermo.
+  sire_cache:
+    name: sire_cache

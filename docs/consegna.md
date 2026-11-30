@@ -1,4 +1,4 @@
-# Consegna del motore (classificatore-esposti-v2) — 11/10/2026, aggiornata il 21/10/2026
+# Consegna del motore (classificatore-esposti-v2) — 11/10/2026, aggiornata il 30/11/2026
 
 Per chi collega il motore all'applicazione (`applicazione-completa-esposti`). Stato al
 momento della consegna: prototipo funzionante dall'inizio alla fine, provato sui ~500
@@ -7,7 +7,7 @@ documenti reali di ATS. Le misure qui sotto sono aggregate; dettagli in `docs/st
 **In una frase:** il motore legge un documento (PDF, Word, scansione, anche a mano), ne
 ricava il testo per pagina, compila la scheda ATS con le frasi che la giustificano e
 propone esito, urgenza e azione, più i temi del fascicolo. Dal 21/10/2026 è anche un
-servizio HTTP conforme al contratto 1.2 (sezione 4); la sua decisione non è più affidabile
+servizio HTTP conforme al contratto 1.3 dal 30/11/2026 (sezione 4); la sua decisione non è più affidabile
 di "accogli sempre": va usata come **proposta** da confermare, mai come decisione.
 
 ---
@@ -47,15 +47,16 @@ nome del file, protocollo né metadati.
 | Cerchio 2, consegna | `cerchio2/consegna.py` | protocollo e data dal nome del file, collegamento esposto–riscontro per protocollo, JSON per documento, report PDF, pagina HTML di revisione |
 | Cerchio 1, frasi per voce | `cerchio1/frasi_voci.py`, `cerchio1/ancora.py` | per ogni voce spuntata la frase che la giustifica (LLM) e la pagina dove si trova (ritrovata nel testo, senza modello) |
 | Cerchio 1, temi | `cerchio1/temi.py`, `config/temi.toml` | temi del fascicolo con motivo, frase e pagina (LLM) |
-| Cerchio 2, contratto | `cerchio2/tipo_documento.py`, `cerchio2/protocollo.py`, `cerchio2/contratto_v1.py` | tipo nel vocabolario del contratto (inoltro, integrazione), protocollo dal testo, adattatore al risultato 1.2 |
-| Servizio | `servizio/` | HTTP (FastAPI), un documento alla volta, contratto 1.2 |
+| Cerchio 2, contratto | `cerchio2/tipo_documento.py`, `cerchio2/protocollo.py`, `cerchio2/contratto_v1.py` | tipo nel vocabolario del contratto (inoltro, integrazione, verbale di sopralluogo), protocolli propri e richiamati dal testo e dal nome del file, adattatore al risultato 1.3 |
+| Servizio | `servizio/` | HTTP (FastAPI), un documento alla volta, cache dei risultati (`servizio/cache.py`), contratto 1.3 |
 | Orchestrazione | `prototipo.py`, `estrai_tutti.py` | esecuzione a lotti |
 | Strumenti | `strumenti/` | confronto con merged.csv, impronta della configurazione, controllo prima della pubblicazione |
 
 Configurazione: `config/estrazione.toml` (modelli, digest attesi, soglie), Ollama fissato a
 0.40.1 in `docker-compose.yml`. La configurazione misurata sulla metà di verifica ha
 impronta `133c0a34f6f86d6c` (`python strumenti/impronta_config.py`); con il servizio HTTP (21/10/2026)
-l'impronta è `5ffcd75227630b09` (motivo in `docs/stato.md`).
+l'impronta era `5ffcd75227630b09`; con il contratto 1.3 (30/11/2026) è quella indicata in
+`docs/stato.md` (con il motivo).
 
 ### Provarlo sui dati sintetici
 
@@ -105,7 +106,7 @@ Non funziona ancora:
 - gli operatori stessi variano molto (quota di accolti dal 50% a oltre l'80%): parte del
   disaccordo è rumore, parte è che le loro valutazioni precedono i criteri scritti attuali.
 
-## 4. Collegamento con l'applicazione (`docs/contratto_motore.md`, versione 1.2)
+## 4. Collegamento con l'applicazione (`docs/contratto_motore.md`, versione 1.3)
 
 **Aggiornato il 21/10/2026: il servizio HTTP esiste** (`servizio/`, servizio `motore` nel
 `docker-compose.yml`). Le scelte fatte sono nel [diario](diario.md); misure in
@@ -126,20 +127,34 @@ cartella di documenti o di lavoro montata (il documento arriva nella richiesta, 
 tmpfs e si cancella a fine analisi; il risultato resta in memoria fino al `DELETE`).
 Log: identificativo del lavoro, tempi, conteggi e codici di errore.
 
+**Cache (dal contratto 1.3).** Il motore non conserva il documento; conserva il **risultato**
+(anche il testo delle pagine) nella cache locale, il volume Docker dedicato `sire_cache`
+montato in `/cache` solo nel servizio `motore` (mai nelle cartelle di lavoro dei dati reali).
+Chiave: sha256 del documento + `versione_motore` + impronta della configurazione
+(`servizio/cache.py`). Con la stessa chiave il lavoro passa per `in_coda`/`in_corso` e si
+conclude subito con il risultato salvato, `documento.id` della richiesta attuale, protocolli
+ricalcolati con il nome del file attuale e `da_cache: true`; nessun modello viene chiamato.
+`DELETE /v1/analisi/{id}` cancella il lavoro, non la cache. Svuotarla per intero:
+`docker compose stop motore && docker compose rm -f motore && docker volume rm sire_cache`.
+`GET /v1/salute` riporta `"cache": {"voci": N}`.
+
 ### 4.1 Risultato: corrispondenza campo per campo
 
 | Campo del contratto | Da dove viene | Stato |
 |---|---|---|
-| `versione_contratto`, `versione_motore` | `"1.2"` (accetta metadati con qualunque `1.x`), `config/servizio.toml` (`2.2.0`) | colmato |
-| `documento.id`, `sha256` | eco dei metadati; sha256 verificato (`422 impronta_non_coincide`) | colmato |
-| `tipo_documento.valore` | scheda + `cerchio2/tipo_documento.py` (inoltro / integrazione) | colmato: tutti e 7 i codici |
-| `tipo_documento.motivo` | LLM, una frase per l'operatore | colmato |
-| `protocollo` | `cerchio2/protocollo.py`: dal testo (numero `0005120/2025`, data ISO, frase, pagina); ripiego dal nome del file | colmato; anno solo se scritto nel documento, altrimenti numero senza "/AAAA" e data null; ripiego dal nome: numero senza anno, data null, frase "(nome del file) …", pagina 1 |
+| `versione_contratto`, `versione_motore` | `"1.3"` (accetta metadati con qualunque `1.x`), `config/servizio.toml` (`2.3.0`) | colmato |
+| `documento.id`, `sha256` | eco dei metadati; sha256 verificato (`422 impronta_non_coincide`); dalla cache `id` della richiesta attuale | colmato |
+| `da_cache` (1.3) | `false` dopo un'analisi, `true` se il risultato viene dalla cache (`servizio/cache.py`) | colmato |
+| `tipo_documento.valore` | scheda + `cerchio2/tipo_documento.py` (inoltro / integrazione; `verbale_sopralluogo` dal titolo nelle prime righe, senza LLM) | colmato: tutti e 8 i codici |
+| `tipo_documento.motivo` | LLM, una frase per l'operatore; per il verbale la riga del titolo e la pagina | colmato |
+| `protocolli[]` (1.3) | `cerchio2/protocollo.py`, regole senza modello: tutte le indicazioni "Prot./Protocollo n. …" del testo; `richiamato` se subito prima c'è un richiamo ("rif.", "in riscontro a", "in risposta a", "vs./ns.", "nota", "a seguito della segnalazione", "esposto"…), `proprio` la prima senza richiamo (al più uno; le altre senza richiamo sono richiamate); dal nome del file un `proprio` (anno e data null) solo se il testo non ha un proprio e il numero non è già richiamato; numero a 7 cifre senza anno; `anno_dedotto` dall'anno del proprio o dalla data del documento della scheda; frase letterale ≤ 300 e pagina | colmato |
+| `protocollo` | il `proprio` nella forma 1.2 (`0005120/2025`; "/AAAA" solo se l'anno non è dedotto); null senza proprio | colmato; **dal 1.3 non è più il primo protocollo trovato** (il "Rif. Prot." di un riscontro è in `protocolli` come richiamato) |
 | `pagine[].numero`, `testo` | estrazione | colmato |
 | `pagine[].acquisizione` | `digitale`→`testo_nativo`, `vlm`→`ocr`, `vuota`→`nessuna` | **`ocr_manoscritto` mai prodotto** |
 | `pagine[].lettura_incerta`, `motivo_incertezza` | divergenza fra i lettori e segnali, frase per l'operatore | colmato |
 | `lettura_incerta` | almeno una pagina incerta | colmato |
 | `scheda.data_doc`, `comune` | scheda + giustificazione, data ISO, pagina ritrovata nel testo | colmato |
+| `scheda.luogo` (1.3) | campo `luogo` della scheda + giustificazione, frase e pagina ritrovate nel testo come le altre voci; null se vuoto | colmato |
 | `scheda.ambito[]`, `problematica[]`, `elementi[]` | voci della scheda; frase per voce da `cerchio1/frasi_voci.py`; pagina e frase letterale da `cerchio1/ancora.py`; ≤ 300 caratteri | colmato |
 | `scheda.*_altro` | `ambito_altro`, `prob_altro`→`problematica_altro`, `elementi_altro` | colmato |
 | `proposta.esito`, `urgenza`, `azione` | decisione (stessi vocabolari) | colmato |
@@ -147,12 +162,12 @@ Log: identificativo del lavoro, tempi, conteggi e codici di errore.
 | `proposta.domanda_decisiva` | domanda breve per regola (1, 2, 3, 5) | colmato |
 | `proposta.da_verificare_sull_originale` | "Pagina N: lettura incerta, leggere l'originale." | colmato (solo pagine incerte) |
 | `temi[]` | `cerchio1/temi.py`, vocabolario `config/temi.toml`, motivo, frase, pagina | colmato |
-| — | `segnalante`, `destinatari`, `luogo`, `animali`, `da_quando` della scheda | non inviati (dati personali, il contratto non li prevede) |
+| — | `segnalante`, `destinatari`, `animali`, `da_quando` della scheda | non inviati (dati personali, il contratto non li prevede) |
 
 Vocabolari: `ambito` è l'elenco attuale (Medicina Veterinaria, Igiene pubblica,
 Disturbo/rumori, ARPA, Altro); `problematica`, `elementi`, `esito`, `urgenza`, `azione`
 coincidono con il modulo ATS; `tema`: Cani, Gatti e colonie feline, Animali da reddito,
-Avvelenamenti; `tipo_documento`: i 7 codici del contratto.
+Avvelenamenti; `tipo_documento`: gli 8 codici del contratto 1.3 (con `verbale_sopralluogo`).
 
 ### 4.2 Trasporto ed errori
 
@@ -161,7 +176,7 @@ Avvelenamenti; `tipo_documento`: i 7 codici del contratto.
 | `GET /v1/salute`, `POST/GET/DELETE /v1/analisi` | sì; `salute` riporta anche i digest dei modelli (`stato: non_pronto` se Ollama manca o i digest non coincidono) |
 | un lavoro alla volta, `429` + `Retry-After`, idempotenza su `id_lavoro` | sì (`Retry-After: 30`) |
 | formati | PDF, `.docx`, `.doc`, `.rtf`, immagini (PNG, JPEG, TIFF); **manca `.eml`** |
-| non conservare documento e testo dopo `DELETE` | documento cancellato a fine analisi; risultato in memoria fino al `DELETE` (al massimo 24 ore) |
+| non conservare documento e testo dopo `DELETE` | documento cancellato a fine analisi; risultato in memoria fino al `DELETE` (al massimo 24 ore); dal 1.3 il risultato resta anche nella cache locale `sire_cache` (non toccata dal `DELETE`) |
 | errori codificati | `formato_non_supportato`, `documento_illeggibile`, `impronta_non_coincide`, `tempo_scaduto` (30 min), `occupato`, `errore_interno`; `richiesta_non_valida` (`422`, metadati malformati: nel contratto dalla 1.2) |
 | avanzamento (`pagine_lette`, `pagine_totali`) | sì, per pagina |
 
@@ -173,8 +188,10 @@ Avvelenamenti; `tipo_documento`: i 7 codici del contratto.
    manoscritto; ogni pagina trascritta è `ocr`. La divergenza fra i lettori separa bene i
    due casi sui sintetici (0–1% contro 12–19%) ma non è stata verificata come criterio sui
    reali: va deciso con Lorenzo.
-3. **Protocollo**: regole sulle forme viste nei sintetici; da verificare sui reali (solo
-   conteggi) quante volte si legge dal testo e quante si ripiega sul nome del file.
+3. **Protocolli**: regole sulle forme viste nei sintetici (proprio/richiamato dal testo che
+   precede il numero; anno dedotto); da verificare sui reali (solo conteggi) quanti propri e
+   richiamati si leggono, quante volte si ripiega sul nome del file, e se le forme senza la
+   parola "prot." ("nota n. …", "Vs. rif. n. …") vanno aggiunte.
 4. **Frasi e temi**: due chiamate LLM in più per documento (più quella del tipo). Qualità da
    rivedere da Lorenzo sui reali con lo strumento di revisione; per ora provata solo sui
    sintetici.
@@ -184,4 +201,8 @@ Avvelenamenti; `tipo_documento`: i 7 codici del contratto.
    convenzionale del protocollo dal nome del file e `.eml` non supportato sono ora scritti nel
    contratto; un numero di protocollo senza "/AAAA" vale come anno non noto.
 8. **Stato in memoria**: un riavvio del servizio perde i lavori in corso e i risultati non
-   ancora confermati; l'applicazione li vede come `404` (`errore_interno`, ritentabile) e ripete il lavoro.
+   ancora confermati; l'applicazione li vede come `404` (`errore_interno`, ritentabile) e ripete il lavoro
+   (dal 1.3 un documento già analizzato torna subito dalla cache).
+9. **Contratto 1.3** (30/11/2026): `protocolli` con ruolo, `protocollo` pari al proprio,
+   `verbale_sopralluogo`, `scheda.luogo`, cache e `da_cache`. Il verbale si riconosce solo dal
+   titolo in testa al documento: un verbale senza titolo resta del tipo dato dalla scheda.

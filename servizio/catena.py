@@ -2,7 +2,9 @@
 
 estrazione (cerchio1/estrazione: passo 0, poi le due passate VLM separate sulle
 pagine da trascrivere, poi `completa`) → scheda → decisione → frasi per voce →
-temi → tipo di documento → protocollo → adattatore del contratto 1.2.
+temi → tipo di documento → protocolli → adattatore del contratto 1.3.
+La cache dei risultati (stessa impronta del documento, stessa versione) è nel
+servizio (`servizio/cache.py`), prima di questa catena.
 Le funzioni dei cerchi e del nucleo si usano così come sono; qui si aggiungono
 solo l'avanzamento per pagina, il tempo massimo e la cancellazione.
 Nessun contenuto né nome di file nei log: solo identificativi, tempi e codici.
@@ -15,7 +17,7 @@ from pathlib import Path
 
 from cerchio1 import frasi_voci, scheda, temi, voci
 from cerchio1.estrazione import config, estrai, vlm
-from cerchio2 import contratto_v1, protocollo, tipo_documento
+from cerchio2 import contratto_v1, tipo_documento
 from nucleo import decisione
 from servizio.errori import ErroreContratto
 from servizio.formati import immagine_in_pdf
@@ -119,7 +121,7 @@ class Catena:
         t = time.monotonic()
         tipo = tipo_documento.classifica(doc, sch, cfg)
         self._tempo(lavoro, "tipo", t)
-        prot = protocollo.protocollo(doc["pagine"], lavoro.nome_file)
+        # protocolli (deterministici) e protocollo storico: dentro l'adattatore, dal testo e dal nome del file
         return contratto_v1.risultato(doc=doc, documento_id=lavoro.documento_id, sha256=lavoro.sha256, sch=sch,
-                                      dec=dec, frasi=frasi, temi=proposti, tipo=tipo, prot=prot,
+                                      dec=dec, frasi=frasi, temi=proposti, tipo=tipo, nome_file=lavoro.nome_file,
                                       versione_motore=self.versione_motore)

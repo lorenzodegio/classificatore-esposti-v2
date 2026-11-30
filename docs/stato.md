@@ -1,4 +1,4 @@
-# Stato del progetto (10/10/2026; servizio HTTP 21/10/2026)
+# Stato del progetto (10/10/2026; servizio HTTP 21/10/2026, contratto 1.3 30/11/2026)
 
 Solo aggregati: nessun contenuto, nome di file o protocollo. Celle sotto 5 come "<5".
 
@@ -79,12 +79,39 @@ operatori precedono i criteri scritti della direzione: parte del disaccordo è u
 - `/work/prototipo/{taratura,verifica,tutti}/`: JSON per documento, `report.pdf`, `revisione.html`.
 - `/work/confronto/`: divisione e misure aggregate (prima, dopo, verifica).
 
-## Servizio HTTP (21/10/2026)
+## Servizio HTTP (21/10/2026; contratto 1.3 dal 30/11/2026)
 
-Servizio `motore` (contratto 1.2 dell'applicazione; 1.1 fino al 21/10/2026), solo dati sintetici. Decisioni in
-`docs/diario.md`.
+Servizio `motore` (contratto 1.3 dell'applicazione dal 30/11/2026, motore 2.3.0; 1.2 dal
+21/10/2026, 1.1 prima), solo dati sintetici. Decisioni in `docs/diario.md` (1.3: punti 42–52).
 
-### Test
+### Contratto 1.3 (30/11/2026)
+
+- `protocolli` (tutti, proprio/richiamato, anno dedotto), `protocollo` storico pari al proprio,
+  `tipo_documento` `verbale_sopralluogo` (regola sul titolo), `scheda.luogo`, cache dei risultati
+  con `da_cache` (volume `sire_cache`, chiave sha256 + versione + impronta della configurazione).
+- Senza GPU: **66 test superati** (erano 47 con la 1.2; aggiornati, più i nuovi: protocolli propri e
+  richiamati, riga precedente, anno dedotto, nome del file, verbale, luogo, cache con analizzatore
+  finto e con la catena simulata, versione o configurazione diverse → rianalisi, cache spenta).
+- Con Ollama vero (`tests/prova_motore_vero.py`, una sola prova): **9 documenti sintetici su 9**
+  completati e conformi agli schemi 1.3; il primo documento rimandato con un altro id torna
+  dalla cache (`da_cache: true`, 0,0 s, nessuna chiamata ai modelli). Tipi: 3 esposti, 2 riscontri
+  ATS, 2 inoltri per competenza (uno è la nota del Comune nei nuovi sintetici, che la scheda legge
+  come richiesta inoltrata), 1 verbale di sopralluogo; protocolli: riscontro con proprio + 2
+  richiamati, verbale con il solo richiamato (protocollo null), nota con proprio e richiamato ad
+  anno dedotto; `scheda.luogo` presente in 9 su 9.
+
+| Tipo | Documento sintetico | Pagine | Secondi (30/11/2026) |
+|---|---|---|---|
+| digitale | `digitali/esposto_digitale.pdf` | 1 | 28 |
+| Word | `digitali/riscontro_word.docx` | 1 | 18 |
+| scansione (stampa) | `scansioni/email_inoltrata.pdf` | 2 | 74 |
+| manoscritto | `scansioni/mano_1.pdf`, `mano_2.pdf`, `mano_3.pdf` | 1 | 46, 44, 40 |
+| digitale (1.3) | `digitali/riscontro_rif.pdf`, `verbale_sopralluogo.pdf`, `nota_senza_anno.pdf` | 1 | 18, 18, 18 |
+| dalla cache | `digitali/esposto_digitale.pdf` rimandato | 1 | 0 |
+
+Tempi in linea con la 1.2: protocolli, verbale e luogo non aggiungono chiamate ai modelli.
+
+### Test (contratto 1.2, 21/10/2026)
 
 - Senza GPU (`docker compose run --rm prova python -m pytest -q`): 47 test superati (14 già
   esistenti, 33 nuovi: adattatore, protocollo, ancoraggio delle frasi, tipo di documento,
@@ -119,7 +146,16 @@ insieme in VRAM (`OLLAMA_MAX_LOADED_MODELS=1`, diario n. 28).
 
 ### Impronta della configurazione
 
-Nuova impronta complessiva `5ffcd75227630b09` (contratto 1.2: `config/servizio.toml`, `config/temi.toml`, `cerchio2/contratto_v1.py`, `servizio/catena.py`, `cerchio2/tipo_documento.py`, `docker-compose.yml`, solo versioni e commenti; prima `98c254f94decd91c` in 9aadb59, dopo la pulizia dei temi e l'anno del protocollo, e `0500aac69b2a5ed0` in 2c9ff7c) (`python strumenti/impronta_config.py`), al posto di
+**Contratto 1.3 (30/11/2026): impronta complessiva `4814db2a1a8973ee`** (prima `5ffcd75227630b09`).
+Perché è cambiata: `cerchio2/protocollo.py` (tutti i protocolli, ruolo, anno dedotto),
+`cerchio2/tipo_documento.py` (regola del verbale), `cerchio2/contratto_v1.py` (1.3: protocolli,
+luogo, da_cache), `servizio/catena.py` (protocolli nell'adattatore), `config/servizio.toml`
+(versione 2.3.0, sezione `[cache]`), `docker-compose.yml` (volume `sire_cache` e montaggio di
+`strumenti/impronta_config.py` nel servizio `motore`). Estrazione, scheda, decisione, criteri,
+modulo e azioni non sono cambiati. La stessa impronta, senza `docker-compose.yml`, entra nella
+chiave della cache del servizio (`servizio/cache.py`).
+
+Impronta precedente `5ffcd75227630b09` (contratto 1.2: `config/servizio.toml`, `config/temi.toml`, `cerchio2/contratto_v1.py`, `servizio/catena.py`, `cerchio2/tipo_documento.py`, `docker-compose.yml`, solo versioni e commenti; prima `98c254f94decd91c` in 9aadb59, dopo la pulizia dei temi e l'anno del protocollo, e `0500aac69b2a5ed0` in 2c9ff7c) (`python strumenti/impronta_config.py`), al posto di
 `133c0a34f6f86d6c`. Perché è cambiata:
 - `docker-compose.yml`: servizi `motore` e `prova`, profilo `lotti` per `app` e `test`,
   `OLLAMA_MAX_LOADED_MODELS=1`;
